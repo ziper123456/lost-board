@@ -1112,6 +1112,13 @@ html[data-theme="cozy"] .sp-play-main { color: #fff; }
 .sp-app.is-focus:has(.sp-lyrics-host[data-lyrics="none"]) .sp-controls {
   margin-bottom: auto;
 }
+/* A lone current line in a track with no translations at all leaves a tall
+   empty band under the transport and pins the vinyl to the top edge. Nudge the
+   whole focus stack down so the composition stays balanced; tracks with
+   translations already fill the space, so they keep the default padding. */
+.sp-app.is-focus:has(.sp-focus-lyrics .lyr-line.cur):not(:has(.sp-focus-lyrics .lyr-tr)) .sp-hero {
+  padding-top: 74px;
+}
 /* Unsynced (plain) lyrics, or a synced track before its first timestamp:
    there is no current `.cur` line, so show the full block instead of an empty
    focus area. It scrolls inside a capped height and uses the focus font size. */
