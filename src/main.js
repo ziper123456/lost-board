@@ -907,15 +907,21 @@ function clearBodyTimers(body) {
 const playbackSubs = new Set();
 let playbackTimer = null;
 let playbackIntervalMs = 0;
+let playbackPollSeq = 0;
 
 async function pollPlayback() {
   if (!playbackSubs.size) return;
+  const seq = ++playbackPollSeq;
   let track = null;
   try {
     track = await native.spotifyNowPlaying();
   } catch {
     track = null;
   }
+  // A slow earlier request must not overwrite a newer answer (e.g. a poll
+  // issued before a track change resolving after it, which would make the
+  // vinyl animation rewind to the previous record).
+  if (seq !== playbackPollSeq) return;
   const at = performance.now();
   for (const entry of [...playbackSubs]) {
     try {

@@ -256,6 +256,7 @@
     let endCheckAt = 0;
     let trackChange = null;
     let focusViewTransition = null;
+    let refreshSeq = 0;
     let paletteKey = "";
     const paletteCache = new Map();
     let searchItems = [];
@@ -912,6 +913,9 @@
         return;
       }
       if (trackChange?.active) {
+        // A poll issued before the swap can still land afterwards; never treat
+        // the record we just left as a new track.
+        if (trackChange.from && track.uri === trackChange.from) return;
         if (track.uri === trackChange.target?.uri) {
           trackChange.update(track);
           return;
@@ -963,6 +967,7 @@
       const change = {
         active: true,
         target,
+        from: (current && current.uri) || "",
         direction,
         cancelled: false,
         phase: "exit",
@@ -1124,8 +1129,11 @@
     }
 
     async function refreshNow() {
+      const seq = ++refreshSeq;
       const track = await ctx.native.spotifyNowPlaying().catch(() => null);
-      if (alive()) applyTrack(track);
+      // Ignore a slow response superseded by a newer poll.
+      if (!alive() || seq !== refreshSeq) return;
+      applyTrack(track);
     }
 
     async function syncVolume() {
