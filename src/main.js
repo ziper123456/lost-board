@@ -2243,21 +2243,24 @@ async function renderLyricsBody(c, body) {
       return;
     }
     const rect = node.getBoundingClientRect();
+    const box = linesEl.getBoundingClientRect();
     const clone = node.cloneNode(true);
     clone.classList.remove("cur", "prev", "next");
     clone.classList.add("lyr-line-leaving");
     const style = getComputedStyle(node);
-    clone.style.position = "fixed";
-    clone.style.left = `${rect.left}px`;
-    clone.style.top = `${rect.top}px`;
+    // Keep the leaving clone inside the lyric list, clipped by its overflow,
+    // instead of appending it to <body> where it floats over search/settings
+    // overlays (and can be positioned off the top of the viewport).
+    clone.style.position = "absolute";
+    clone.style.left = `${rect.left - box.left + linesEl.scrollLeft}px`;
+    clone.style.top = `${rect.top - box.top + linesEl.scrollTop}px`;
     clone.style.width = `${rect.width}px`;
     clone.style.fontSize = style.fontSize;
     clone.style.textAlign = getComputedStyle(linesEl).textAlign;
     clone.style.color = style.color;
     clone.style.opacity = style.opacity;
     clone.style.pointerEvents = "none";
-    clone.style.zIndex = "4";
-    document.body.appendChild(clone);
+    linesEl.appendChild(clone);
     node.remove();
     clone
       .animate(

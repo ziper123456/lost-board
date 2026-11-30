@@ -1063,7 +1063,7 @@ html[data-theme="cozy"] .sp-play-main { color: #fff; }
 .sp-focus-tools .lyr-tools { gap: 6px; }
 .sp-focus-tools .lyr-nudge { font-size: 0.78em; padding: 1px 8px; }
 .sp-focus-tools .lyr-off { font-size: 0.72em; }
-.sp-app.is-focus .sp-focus-lyrics .lyr-lines { flex: 0 0 auto; overflow: visible; justify-content: center; }
+.sp-app.is-focus .sp-focus-lyrics .lyr-lines { flex: 0 0 auto; overflow: hidden; justify-content: center; }
 /* The renderer writes an inline text-align from the lyrics setting. */
 .sp-app.is-focus .sp-focus-lyrics .lyr-lines,
 .sp-app.is-focus .sp-focus-lyrics .lyr-empty { text-align: center !important; }
