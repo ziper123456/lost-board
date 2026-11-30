@@ -1030,38 +1030,32 @@
             const sleeveFrom = getComputedStyle(sleeveEl).transform;
             await this.animate(sleeveEl, [{ transform: sleeveFrom }, { transform: "rotate(0deg)" }], dur(340));
             if (stop()) return;
-            // Disc nudges out of the case, then slides back into it.
+            // Put the record straight back inside the sleeve in one motion. The
+            // disc slides over the case and fades as it settles, so it reads as
+            // being slipped inside rather than nudged around.
+            const discBox = discEl.getBoundingClientRect();
+            const sleeveBox = sleeveEl.getBoundingClientRect();
+            const intoCase = Math.round(sleeveBox.left - discBox.left);
             await this.animate(
               discEl,
               [
-                { translate: "0 0" },
-                { translate: `${dirOut * -14}px 0` },
-                { translate: `${dirOut * 6}px 0` },
+                { translate: "0 0", opacity: 1 },
+                { translate: `${Math.round(intoCase * 0.8)}px 0`, opacity: 0.92, offset: 0.8 },
+                { translate: `${intoCase}px 0`, opacity: 0 },
               ],
-              dur(380)
+              dur(420)
             );
             if (stop()) return;
-            // Old metadata starts fading as the case/disc leave.
+            // Old metadata starts fading as the case leaves.
             root.classList.add("is-track-changing");
-            // Case + disc leave the stage and fade.
-            await Promise.all([
-              this.animate(
-                sleeveEl,
-                [
-                  { translate: "0 0", opacity: 1 },
-                  { translate: `${dirOut * 90}px 0`, opacity: 0 },
-                ],
-                dur(500)
-              ),
-              this.animate(
-                discEl,
-                [
-                  { translate: `${dirOut * 6}px 0`, opacity: 1 },
-                  { translate: `${dirOut * 90}px 0`, opacity: 0 },
-                ],
-                dur(500)
-              ),
-            ]);
+            await this.animate(
+              sleeveEl,
+              [
+                { translate: "0 0", opacity: 1 },
+                { translate: `${dirOut * 90}px 0`, opacity: 0 },
+              ],
+              dur(500)
+            );
             if (stop()) return;
             this.phase = "swap";
             await artReady;
