@@ -178,6 +178,9 @@
       </div>`;
 
     const root = container.querySelector(".sp-app");
+    const sleeveEl = container.querySelector(".sp-sleeve");
+    const discEl = container.querySelector(".sp-disc");
+    const armEl = container.querySelector(".sp-tonearm-arm");
     const sleeveArt = container.querySelector(".sp-sleeve-art");
     const labelArt = container.querySelector(".sp-label-art");
     const titleEl = container.querySelector(".sp-title");
@@ -248,6 +251,12 @@
     let focusOn = false;
     let idleTimer = 0;
     let lastActivityAt = 0;
+    let manualDirection = "";
+    let endChecks = 0;
+    let endCheckAt = 0;
+    let trackChange = null;
+    let focusViewTransition = null;
+    let refreshSeq = 0;
     let paletteKey = "";
     const paletteCache = new Map();
     let searchItems = [];
@@ -338,6 +347,10 @@
     function setFocus(next, persist = true, animate = true) {
       const on = !!next;
       if (on === focusOn) return;
+      if (trackChange?.active) {
+        trackChange.finishNow();
+        trackChange = null;
+      }
       focusOn = on;
       const apply = () => {
         root.classList.toggle("is-focus", on);
@@ -370,7 +383,13 @@
         window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       if (animate && !reduced && typeof document.startViewTransition === "function") {
         try {
-          document.startViewTransition(apply);
+          const vt = document.startViewTransition(apply);
+          focusViewTransition = vt;
+          vt.finished
+            .catch(() => {})
+            .finally(() => {
+              if (focusViewTransition === vt) focusViewTransition = null;
+            });
         } catch {
           apply();
         }
@@ -561,6 +580,11 @@
     async function activateSearchItem(index) {
       const item = searchItems[index];
       if (!item) return;
+      if (trackChange?.active) {
+        trackChange.finishNow();
+        trackChange = null;
+      }
+      manualDirection = "";
       try {
         if (item.kind === "track") await ctx.native.spotifyPlayUri(item.uri);
         else await ctx.native.spotifyPlayContext(item.uri);
@@ -756,7 +780,8 @@
       return (lo + hi) / 2;
     }
 
-    function updateProgress() {
+    function updateProgress(force = false) {
+      if (trackChange?.active && !force) return;
       const now = performance.now();
       const cur = Math.min(durationMs, playing ? anchorProgress + (now - anchorAt) : anchorProgress);
       const pct = durationMs > 0 ? Math.min(100, (cur / durationMs) * 100) : 0;
@@ -769,9 +794,25 @@
       // Pausing parks it back at the outer edge.
       const needle = playing && durationMs > 0 ? Math.min(1, Math.max(0, cur / durationMs)) : 0;
       root.style.setProperty("--sp-tonearm-angle", `${tonearmAngle(needle).toFixed(2)}deg`);
+      // Ask for the next track promptly at the end instead of waiting up to the
+      // full 2.5 s shared poll. The next applyTrack starts the vinyl change.
+      if (
+        !trackChange?.active &&
+        playing &&
+        durationMs > 0 &&
+        current &&
+        current.uri &&
+        cur >= durationMs - 250 &&
+        endChecks < 8 &&
+        now - endCheckAt > 300
+      ) {
+        endChecks += 1;
+        endCheckAt = now;
+        void refreshNow();
+      }
     }
 
-    function applyTrack(track) {
+    function applyTrackNow(track) {
       const previous = current;
       current = track || null;
       if (!track || !track.title) {
@@ -795,11 +836,13 @@
         renderCoverRack();
         queueList.innerHTML = `<div class="sp-empty-row">Queue is unavailable while nothing is playing.</div>`;
         queueCount.textContent = "";
-        updateProgress();
+        endChecks = 0;
+        updateProgress(true);
         return;
       }
 
       const changed = (previous && previous.uri) !== track.uri;
+      if (changed) endChecks = 0;
       root.classList.toggle("is-playing", !!track.playing);
       playing = !!track.playing;
       anchorProgress = Number(track.progress_ms) || 0;
@@ -817,7 +860,7 @@
       repeatBtn.innerHTML = track.repeat === "track" ? REPEAT_ONE : REPEAT;
       repeatBtn.classList.toggle("is-on", track.repeat && track.repeat !== "off");
       repeatBtn.title = track.repeat === "track" ? "Repeat one" : `Repeat: ${track.repeat || "off"}`;
-      updateProgress();
+      updateProgress(true);
 
       if (track.context_uri && track.context_uri !== contextKey) {
         contextKey = track.context_uri;
@@ -850,9 +893,247 @@
       }
     }
 
+    function prefersReducedMotion() {
+      return (
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      );
+    }
+
+    // Track changes are choreographed; the metadata (title/art/palette/side
+    // panels/lyrics) is committed at the midpoint, after the old record has
+    // left and before the new one enters.
+    function applyTrack(track) {
+      if (!track || !track.title) {
+        if (trackChange) {
+          trackChange.cancel();
+          trackChange = null;
+        }
+        applyTrackNow(null);
+        return;
+      }
+      if (trackChange?.active) {
+        // A poll issued before the swap can still land afterwards; never treat
+        // the record we just left as a new track.
+        if (trackChange.from && track.uri === trackChange.from) return;
+        if (track.uri === trackChange.target?.uri) {
+          trackChange.update(track);
+          return;
+        }
+        if (current && track.uri === current.uri) return; // stale poll of the old track
+        trackChange.finishNow();
+        trackChange = null;
+      }
+      const changed = (current && current.uri) !== track.uri;
+      if (
+        changed &&
+        current &&
+        current.uri &&
+        appSettings.trackAnimation &&
+        !prefersReducedMotion() &&
+        !focusViewTransition
+      ) {
+        const direction = manualDirection || "next";
+        manualDirection = "";
+        trackChange = createTrackChange(track, direction);
+        void trackChange.run();
+        return;
+      }
+      manualDirection = "";
+      applyTrackNow(track);
+    }
+
+    async function preloadArt(url, timeoutMs) {
+      if (!url) return;
+      const img = new Image();
+      img.src = url;
+      try {
+        await Promise.race([
+          typeof img.decode === "function" ? img.decode() : Promise.resolve(),
+          new Promise((resolve) => setTimeout(resolve, Math.max(50, timeoutMs))),
+        ]);
+      } catch {
+        // Keep the placeholder/fallback; the incoming animation still runs.
+      }
+    }
+
+    function createTrackChange(target, direction) {
+      const speed = Math.max(80, Math.min(300, Number(appSettings.trackAnimationSpeed) || 100));
+      const scale = 100 / speed;
+      const dur = (ms) => Math.max(30, ms * scale);
+      const dirOut = direction === "prev" ? 1 : -1;
+      const dirIn = -dirOut;
+      const animations = [];
+      const change = {
+        active: true,
+        target,
+        from: (current && current.uri) || "",
+        direction,
+        cancelled: false,
+        phase: "exit",
+        update(track) {
+          if (!this.cancelled && track && track.uri) this.target = track;
+        },
+        animate(el, frames, duration, easing) {
+          const anim = el.animate(frames, {
+            duration: Math.max(16, duration),
+            easing: easing || "cubic-bezier(0.2, 0.7, 0.2, 1)",
+            fill: "forwards",
+          });
+          animations.push(anim);
+          return anim.finished.catch(() => {});
+        },
+        clearInline() {
+          for (const el of [sleeveEl, discEl, armEl]) {
+            if (!el) continue;
+            el.style.removeProperty("translate");
+            el.style.removeProperty("opacity");
+            el.style.removeProperty("transform");
+          }
+        },
+        cancelAnimations() {
+          for (const anim of animations.splice(0)) {
+            try {
+              anim.cancel();
+            } catch {
+              /* already finished */
+            }
+          }
+        },
+        finish(applyTarget) {
+          if (!this.active) return;
+          this.active = false;
+          this.cancelled = true;
+          this.cancelAnimations();
+          if (applyTarget && this.target) applyTrackNow(this.target);
+          this.clearInline();
+          root.classList.remove("is-track-changing", "is-changing");
+          delete root.dataset.trackDirection;
+          updateProgress(true);
+          if (applyTarget) void refreshNow();
+        },
+        finishNow() {
+          this.finish(true);
+        },
+        cancel() {
+          this.finish(false);
+        },
+        async run() {
+          container.style.setProperty("--sp-track-fade", `${dur(220)}ms`);
+          root.classList.add("is-changing");
+          root.dataset.trackDirection = direction;
+          const stop = () => this.cancelled;
+          // Fetch the new cover during the exit so the drop between records is
+          // an animation, not a loading pause.
+          const artReady = preloadArt(this.target.art, dur(1600));
+          try {
+            // Needle lifts off and rests outside the record.
+            const armFrom = getComputedStyle(armEl).transform;
+            await this.animate(armEl, [{ transform: armFrom }, { transform: "rotate(-26deg)" }], dur(280));
+            if (stop()) return;
+            // Case rotates back to horizontal.
+            const sleeveFrom = getComputedStyle(sleeveEl).transform;
+            await this.animate(sleeveEl, [{ transform: sleeveFrom }, { transform: "rotate(0deg)" }], dur(340));
+            if (stop()) return;
+            // Put the record straight back inside the sleeve in one motion. The
+            // disc slides over the case and fades as it settles, so it reads as
+            // being slipped inside rather than nudged around.
+            const discBox = discEl.getBoundingClientRect();
+            const sleeveBox = sleeveEl.getBoundingClientRect();
+            const intoCase = Math.round(sleeveBox.left - discBox.left);
+            await this.animate(
+              discEl,
+              [
+                { translate: "0 0", opacity: 1 },
+                { translate: `${Math.round(intoCase * 0.8)}px 0`, opacity: 0.92, offset: 0.8 },
+                { translate: `${intoCase}px 0`, opacity: 0 },
+              ],
+              dur(420)
+            );
+            if (stop()) return;
+            // Old metadata starts fading as the case leaves.
+            root.classList.add("is-track-changing");
+            await this.animate(
+              sleeveEl,
+              [
+                { translate: "0 0", opacity: 1 },
+                { translate: `${dirOut * 90}px 0`, opacity: 0 },
+              ],
+              dur(500)
+            );
+            if (stop()) return;
+            this.phase = "swap";
+            await artReady;
+            if (stop()) return;
+            applyTrackNow(this.target);
+            this.cancelAnimations();
+            this.clearInline();
+            // Stage the new case just outside the opposite edge; disc inside it.
+            sleeveEl.style.transform = "rotate(0deg)";
+            sleeveEl.style.translate = `${dirIn * 90}px 0`;
+            sleeveEl.style.opacity = "0";
+            discEl.style.translate = "-60px 0";
+            discEl.style.opacity = "0";
+            // Title/side/lyrics reveal while the new case enters.
+            root.classList.remove("is-track-changing");
+            this.phase = "enter";
+            await this.animate(
+              sleeveEl,
+              [
+                { translate: `${dirIn * 90}px 0`, opacity: 0 },
+                { translate: "0 0", opacity: 1 },
+              ],
+              dur(540)
+            );
+            if (stop()) return;
+            await this.animate(
+              discEl,
+              [
+                { translate: "-60px 0", opacity: 0 },
+                { translate: "0 0", opacity: 1 },
+              ],
+              dur(380)
+            );
+            if (stop()) return;
+            const targetDuration = Number(this.target.duration_ms) || 0;
+            const targetNeedle =
+              this.target.playing && targetDuration > 0
+                ? Math.min(1, Math.max(0, (Number(this.target.progress_ms) || 0) / targetDuration))
+                : 0;
+            const targetAngle = this.target.playing ? tonearmAngle(targetNeedle) : -14;
+            await Promise.all([
+              this.animate(
+                sleeveEl,
+                [{ transform: "rotate(0deg)" }, { transform: "rotate(-4deg)" }],
+                dur(280)
+              ),
+              this.animate(
+                armEl,
+                [
+                  { transform: "rotate(-26deg)" },
+                  { transform: `rotate(${targetAngle.toFixed(2)}deg)` },
+                ],
+                dur(380)
+              ),
+            ]);
+            if (stop()) return;
+            this.finish(false);
+            // Reconcile progress/needle with the live playback after the change.
+            void refreshNow();
+          } catch {
+            if (!this.cancelled) this.finish(true);
+          }
+        },
+      };
+      return change;
+    }
+
     async function refreshNow() {
+      const seq = ++refreshSeq;
       const track = await ctx.native.spotifyNowPlaying().catch(() => null);
-      if (alive()) applyTrack(track);
+      // Ignore a slow response superseded by a newer poll.
+      if (!alive() || seq !== refreshSeq) return;
+      applyTrack(track);
     }
 
     async function syncVolume() {
@@ -870,6 +1151,11 @@
 
     async function jumpQueueItem(item) {
       if (!item || !item.uri) return;
+      if (trackChange?.active) {
+        trackChange.finishNow();
+        trackChange = null;
+      }
+      manualDirection = "next";
       try {
         // A queue can contain autoplay/radio tracks that are not part of the
         // current context, so a context jump may be refused. Fall back to
@@ -1075,6 +1361,11 @@
         row.appendChild(dur);
         row.addEventListener("click", async () => {
           if (!track.uri) return;
+          if (trackChange?.active) {
+            trackChange.finishNow();
+            trackChange = null;
+          }
+          manualDirection = "";
           try {
             await ctx.native.spotifyPlayUri(track.uri);
             await new Promise((resolve) => setTimeout(resolve, 450));
@@ -1153,6 +1444,11 @@
 
     async function playPlaylist(pl) {
       if (!pl || !pl.uri) return;
+      if (trackChange?.active) {
+        trackChange.finishNow();
+        trackChange = null;
+      }
+      manualDirection = "";
       playlistStatus.textContent = "starting…";
       try {
         await ctx.native.spotifyPlayContext(pl.uri);
@@ -1344,6 +1640,10 @@
     }
 
     playBtn.addEventListener("click", async () => {
+      if (trackChange?.active) {
+        trackChange.finishNow();
+        trackChange = null;
+      }
       // Re-anchor before flipping so the progress/needle don't jump by the time
       // elapsed since the last poll. Toggle the visual state optimistically so
       // the disc stops and the tonearm parks immediately.
@@ -1365,22 +1665,40 @@
       }
     });
     container.querySelector(".sp-next").addEventListener("click", async () => {
+      if (trackChange?.active) {
+        trackChange.finishNow();
+        trackChange = null;
+      }
+      manualDirection = "next";
       try {
         await ctx.native.spotifySkip(true);
         await refreshNow();
       } catch (e) {
         showStatus(`Playback: ${e.message || e}`);
+      } finally {
+        if (manualDirection === "next") manualDirection = "";
       }
     });
     container.querySelector(".sp-prev").addEventListener("click", async () => {
+      if (trackChange?.active) {
+        trackChange.finishNow();
+        trackChange = null;
+      }
+      manualDirection = "prev";
       try {
         await ctx.native.spotifySkip(false);
         await refreshNow();
       } catch (e) {
         showStatus(`Playback: ${e.message || e}`);
+      } finally {
+        if (manualDirection === "prev") manualDirection = "";
       }
     });
     shuffleBtn.addEventListener("click", async () => {
+      if (trackChange?.active) {
+        trackChange.finishNow();
+        trackChange = null;
+      }
       try {
         await ctx.native.spotifyShuffle(!(current && current.shuffle));
         await refreshNow();
@@ -1389,6 +1707,10 @@
       }
     });
     repeatBtn.addEventListener("click", async () => {
+      if (trackChange?.active) {
+        trackChange.finishNow();
+        trackChange = null;
+      }
       const cur = (current && current.repeat) || "off";
       const next = cur === "off" ? "context" : cur === "context" ? "track" : "off";
       try {
@@ -1457,6 +1779,10 @@
     openTrackBtn.addEventListener("click", () => openSpotify(current && current.uri));
 
     function seekFromPointer(e) {
+      if (trackChange?.active) {
+        trackChange.finishNow();
+        trackChange = null;
+      }
       if (!durationMs) return;
       const rect = progressEl.getBoundingClientRect();
       const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / Math.max(1, rect.width)));
@@ -1477,6 +1803,10 @@
       if (!durationMs) return;
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
         e.preventDefault();
+        if (trackChange?.active) {
+          trackChange.finishNow();
+          trackChange = null;
+        }
         const delta = e.key === "ArrowLeft" ? -5000 : 5000;
         const ms = Math.min(durationMs, Math.max(0, anchorProgress + delta));
         anchorProgress = ms;
@@ -1500,6 +1830,12 @@
     ctx.addTimer(container, () => clearTimeout(statusTimer));
     ctx.addTimer(container, () => clearTimeout(drawerHideTimer));
     ctx.addTimer(container, () => clearTimeout(rackCollapseTimer));
+    ctx.addTimer(container, () => {
+      if (trackChange) {
+        trackChange.cancel();
+        trackChange = null;
+      }
+    });
 
     void syncVolume();
     void refreshNow();

@@ -907,15 +907,21 @@ function clearBodyTimers(body) {
 const playbackSubs = new Set();
 let playbackTimer = null;
 let playbackIntervalMs = 0;
+let playbackPollSeq = 0;
 
 async function pollPlayback() {
   if (!playbackSubs.size) return;
+  const seq = ++playbackPollSeq;
   let track = null;
   try {
     track = await native.spotifyNowPlaying();
   } catch {
     track = null;
   }
+  // A slow earlier request must not overwrite a newer answer (e.g. a poll
+  // issued before a track change resolving after it, which would make the
+  // vinyl animation rewind to the previous record).
+  if (seq !== playbackPollSeq) return;
   const at = performance.now();
   for (const entry of [...playbackSubs]) {
     try {
@@ -1627,6 +1633,10 @@ function spotifyAppSettings() {
   if (!Number.isFinite(Number(s.split)) || s.split < 35 || s.split > 75) s.split = 58;
   if (typeof s.adaptiveColors !== "boolean") s.adaptiveColors = true;
   if (typeof s.focus !== "boolean") s.focus = false;
+  if (typeof s.trackAnimation !== "boolean") s.trackAnimation = true;
+  const animSpeed = Number(s.trackAnimationSpeed);
+  s.trackAnimationSpeed =
+    Number.isFinite(animSpeed) && animSpeed >= 80 && animSpeed <= 300 ? Math.round(animSpeed) : 100;
   const idleMinutes = Number(s.autoFocusMinutes);
   s.autoFocusMinutes = SPOTIFY_AUTOFOCUS_MINUTES.includes(idleMinutes) ? idleMinutes : 1;
   return s;
@@ -6893,6 +6903,26 @@ function renderSpotifyAppSettings(panel) {
     clearTimeout(saveT);
     saveT = setTimeout(saveState, 300);
   };
+
+  const animRow = document.createElement("div");
+  animRow.className = "item-row sp-app-settings-row";
+  const vinylDuration = (speed) => (2.8 * 100) / speed;
+  animRow.innerHTML = `
+    <label><input type="checkbox" id="sp-track-anim" class="switch" ${s.trackAnimation ? "checked" : ""} /> Animate vinyl changes</label>
+    <label>Speed <input type="range" id="sp-track-anim-speed" min="80" max="300" step="10" value="${s.trackAnimationSpeed}" /> <span class="muted" id="sp-track-anim-speed-val">${s.trackAnimationSpeed}% · ${vinylDuration(s.trackAnimationSpeed).toFixed(2)}s</span></label>`;
+  panel.appendChild(animRow);
+  const animSpeedInput = animRow.querySelector("#sp-track-anim-speed");
+  const animSpeedValue = animRow.querySelector("#sp-track-anim-speed-val");
+  animRow.querySelector("#sp-track-anim").addEventListener("change", (e) => {
+    s.trackAnimation = e.target.checked;
+    saveState();
+  });
+  animSpeedInput.addEventListener("input", (e) => {
+    s.trackAnimationSpeed = Number(e.target.value);
+    animSpeedValue.textContent = `${s.trackAnimationSpeed}% · ${vinylDuration(s.trackAnimationSpeed).toFixed(2)}s`;
+    scheduleSave();
+  });
+
   font.addEventListener("input", (e) => {
     s.fontBase = Number(e.target.value);
     fontVal.textContent = `${s.fontBase}px`;
@@ -6941,6 +6971,8 @@ function renderSpotifyAppSettings(panel) {
     s.split = 58;
     s.adaptiveColors = true;
     s.autoFocusMinutes = 1;
+    s.trackAnimation = true;
+    s.trackAnimationSpeed = 100;
     s.focus = false;
     saveState();
     applySpotifyAppSettings();
