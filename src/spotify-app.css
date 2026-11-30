@@ -339,7 +339,7 @@
   border-radius: 3px;
   background: linear-gradient(#d8c6b2, #a78a6d);
   transform-origin: 50% 0;
-  transform: rotate(var(--sp-tonearm-angle, 14deg));
+  transform: rotate(var(--sp-tonearm-angle, -14deg));
   transition: transform 0.8s linear;
   box-shadow: 0 2px 6px rgba(20, 14, 10, 0.25);
 }

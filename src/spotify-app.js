@@ -716,6 +716,37 @@
       }
     }
 
+    // Tonearm geometry derived from the CSS percentages (stage width = 1).
+    // The stylus radius from the disc centre is mapped linearly with progress,
+    // which is how a real record's groove spacing behaves; solving for the
+    // angle avoids the needle rushing inward early in the track.
+    const TONEARM = {
+      baseX: 0.8888,
+      baseY: 0.0938,
+      length: 0.431,
+      discX: 0.7155,
+      discY: 0.3655,
+      outerR: 0.314,
+      innerR: 0.13,
+      minAngle: -14,
+      maxAngle: 32.5,
+    };
+    function tonearmAngle(progress) {
+      const target = TONEARM.outerR - progress * (TONEARM.outerR - TONEARM.innerR);
+      let lo = TONEARM.minAngle;
+      let hi = TONEARM.maxAngle;
+      for (let i = 0; i < 20; i += 1) {
+        const mid = (lo + hi) / 2;
+        const rad = (mid * Math.PI) / 180;
+        const x = TONEARM.baseX - TONEARM.length * Math.sin(rad);
+        const y = TONEARM.baseY + TONEARM.length * Math.cos(rad);
+        const r = Math.hypot(x - TONEARM.discX, y - TONEARM.discY);
+        if (r > target) lo = mid;
+        else hi = mid;
+      }
+      return (lo + hi) / 2;
+    }
+
     function updateProgress() {
       const now = performance.now();
       const cur = Math.min(durationMs, playing ? anchorProgress + (now - anchorAt) : anchorProgress);
@@ -728,7 +759,7 @@
       // Real turntable: the stylus starts at the outer groove and tracks inward.
       // Pausing parks it back at the outer edge.
       const needle = playing && durationMs > 0 ? Math.min(1, Math.max(0, cur / durationMs)) : 0;
-      root.style.setProperty("--sp-tonearm-angle", `${(4 + needle * 28).toFixed(2)}deg`);
+      root.style.setProperty("--sp-tonearm-angle", `${tonearmAngle(needle).toFixed(2)}deg`);
     }
 
     function applyTrack(track) {
