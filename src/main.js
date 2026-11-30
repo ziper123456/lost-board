@@ -2145,6 +2145,7 @@ async function renderLyricsBody(c, body) {
     );
 
   const emptyMsg = (msg) => {
+    body.dataset.lyrics = "none";
     fullRenderKey = "";
     focusNodes.clear();
     focusTrackKey = "";
@@ -2154,6 +2155,7 @@ async function renderLyricsBody(c, body) {
     emptyEl.textContent = msg;
   };
   const emptyLoading = (msg) => {
+    body.dataset.lyrics = "loading";
     fullRenderKey = "";
     focusNodes.clear();
     focusTrackKey = "";
@@ -2242,22 +2244,25 @@ async function renderLyricsBody(c, body) {
       node.remove();
       return;
     }
-    const rect = node.getBoundingClientRect();
     const clone = node.cloneNode(true);
     clone.classList.remove("cur", "prev", "next");
     clone.classList.add("lyr-line-leaving");
     const style = getComputedStyle(node);
-    clone.style.position = "fixed";
-    clone.style.left = `${rect.left}px`;
-    clone.style.top = `${rect.top}px`;
-    clone.style.width = `${rect.width}px`;
+    // Keep the leaving clone inside the lyric list, clipped by its overflow,
+    // instead of appending it to <body> where it floats over search/settings
+    // overlays (and can be positioned off the top of the viewport). Use
+    // layout-space offsets so board zoom doesn't scale the clone twice.
+    const cloneBox = LyricsUtil.leavingCloneBox(node, linesEl);
+    clone.style.position = "absolute";
+    clone.style.left = `${cloneBox.left}px`;
+    clone.style.top = `${cloneBox.top}px`;
+    clone.style.width = `${cloneBox.width}px`;
     clone.style.fontSize = style.fontSize;
     clone.style.textAlign = getComputedStyle(linesEl).textAlign;
     clone.style.color = style.color;
     clone.style.opacity = style.opacity;
     clone.style.pointerEvents = "none";
-    clone.style.zIndex = "4";
-    document.body.appendChild(clone);
+    linesEl.appendChild(clone);
     node.remove();
     clone
       .animate(
@@ -2320,6 +2325,8 @@ async function renderLyricsBody(c, body) {
     }
     emptyEl.hidden = true;
     linesEl.hidden = false;
+    body.dataset.lyrics = plainFallback ? "plain" : "ready";
+    linesEl.classList.toggle("is-plain", plainFallback);
     linesEl.classList.toggle("focus", !effectiveFull);
 
     if (effectiveFull) {

@@ -2,6 +2,7 @@
 
 .sp-app {
   --sp-art-accent: var(--accent);
+  --sp-art-strong: var(--accent);
   --sp-art-secondary: var(--accent);
   --sp-art-on-accent: #fff;
   position: relative;
@@ -244,6 +245,7 @@
   aspect-ratio: 320 / 236;
   height: auto;
   margin: 0 auto;
+  view-transition-name: sp-vinyl;
 }
 
 .sp-sleeve {
@@ -283,7 +285,6 @@
   animation-play-state: paused;
 }
 .sp-app.is-playing .sp-disc { animation-play-state: running; }
-
 .sp-disc-label {
   position: absolute;
   left: 29.9%;
@@ -339,8 +340,8 @@
   border-radius: 3px;
   background: linear-gradient(#d8c6b2, #a78a6d);
   transform-origin: 50% 0;
-  transform: rotate(-14deg);
-  transition: transform 0.6s ease;
+  transform: rotate(var(--sp-tonearm-angle, -14deg));
+  transition: transform 0.8s linear;
   box-shadow: 0 2px 6px rgba(20, 14, 10, 0.25);
 }
 .sp-tonearm-arm::after {
@@ -353,8 +354,6 @@
   border-radius: 3px;
   background: #b49a7e;
 }
-.sp-app.is-playing .sp-tonearm-arm { transform: rotate(14deg); }
-
 @keyframes sp-spin { to { transform: rotate(360deg); } }
 
 /* ---- meta ---- */
@@ -932,25 +931,25 @@ html[data-theme="cozy"] .sp-play-main { color: #fff; }
 
 /* ---- cover-adaptive colours ---- */
 .sp-app.has-art-palette .sp-progress-fill,
-.sp-app.has-art-palette .sp-play-main { background: var(--sp-art-accent); }
-.sp-app.has-art-palette .sp-progress-fill::after { background: var(--sp-art-accent); }
+.sp-app.has-art-palette .sp-play-main { background: var(--sp-art-strong); }
+.sp-app.has-art-palette .sp-progress-fill::after { background: var(--sp-art-strong); }
 .sp-app.has-art-palette .sp-play-main {
   color: var(--sp-art-on-accent);
-  box-shadow: 0 10px 22px color-mix(in srgb, var(--sp-art-accent) 32%, transparent);
+  box-shadow: 0 10px 22px color-mix(in srgb, var(--sp-art-strong) 32%, transparent);
 }
 .sp-app.has-art-palette .sp-play-main:hover {
-  background: color-mix(in srgb, var(--sp-art-accent) 86%, #000);
+  background: color-mix(in srgb, var(--sp-art-strong) 86%, #000);
   color: var(--sp-art-on-accent);
 }
 .sp-app.has-art-palette .sp-sleeve {
   box-shadow: 0 16px 32px color-mix(in srgb, var(--sp-art-accent) 26%, transparent);
 }
 .sp-app.has-art-palette .sp-cover:hover,
-.sp-app.has-art-palette .sp-cover:focus-visible { border-color: var(--sp-art-accent); }
-.sp-app.has-art-palette .sp-lyrics-host .lyr-line.cur { color: var(--sp-art-accent); }
+.sp-app.has-art-palette .sp-cover:focus-visible { border-color: var(--sp-art-strong); }
+.sp-app.has-art-palette .sp-lyrics-host .lyr-line.cur { color: var(--sp-art-strong); }
 .sp-app.has-art-palette .sp-splitter:hover .sp-splitter-grip,
 .sp-app.has-art-palette .sp-splitter:focus-visible .sp-splitter-grip,
-.sp-app.has-art-palette .sp-splitter.is-dragging .sp-splitter-grip { background: var(--sp-art-accent); }
+.sp-app.has-art-palette .sp-splitter.is-dragging .sp-splitter-grip { background: var(--sp-art-strong); }
 
 /* ---- focus mode ---- */
 .sp-focus-toggle {
@@ -1063,13 +1062,13 @@ html[data-theme="cozy"] .sp-play-main { color: #fff; }
 .sp-focus-tools .lyr-tools { gap: 6px; }
 .sp-focus-tools .lyr-nudge { font-size: 0.78em; padding: 1px 8px; }
 .sp-focus-tools .lyr-off { font-size: 0.72em; }
-.sp-app.is-focus .sp-focus-lyrics .lyr-lines { flex: 0 0 auto; overflow: visible; justify-content: center; }
+.sp-app.is-focus .sp-focus-lyrics .lyr-lines { flex: 0 0 auto; overflow: hidden; justify-content: center; }
 /* The renderer writes an inline text-align from the lyrics setting. */
 .sp-app.is-focus .sp-focus-lyrics .lyr-lines,
 .sp-app.is-focus .sp-focus-lyrics .lyr-empty { text-align: center !important; }
 .sp-app.is-focus .sp-focus-lyrics .lyr-line:not(.cur) { display: none; }
 .sp-app.is-focus .sp-focus-lyrics .lyr-line.cur {
-  color: var(--sp-art-accent, var(--accent));
+  color: var(--sp-art-strong, var(--accent));
   font-size: var(--sp-focus-lyrics-font, 21px);
   font-weight: 600;
   line-height: 1.35;
@@ -1086,6 +1085,55 @@ html[data-theme="cozy"] .sp-play-main { color: #fff; }
 }
 .sp-app.is-focus .sp-focus-lyrics .lyr-line.cur .lyr-flag { display: none; }
 .sp-app.is-focus .sp-focus-lyrics .lyr-empty { text-align: center; }
+
+/* Focus enter/exit: morph the whole vinyl stage, fade the rest. */
+::view-transition-group(sp-vinyl) {
+  animation-duration: 480ms;
+  animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+::view-transition-old(root),
+::view-transition-new(root) { animation-duration: 300ms; }
+
+/* No lyrics in focus: hide the lyric tools/section and centre the player. */
+.sp-app.is-focus:has(.sp-lyrics-host[data-lyrics="none"]) {
+  padding-top: 0;
+}
+.sp-app.is-focus:has(.sp-lyrics-host[data-lyrics="none"]) .sp-focus-tools,
+.sp-app.is-focus:has(.sp-lyrics-host[data-lyrics="none"]) .sp-focus-lyrics {
+  display: none;
+}
+.sp-app.is-focus:has(.sp-lyrics-host[data-lyrics="none"]) .sp-hero {
+  padding-top: 0;
+}
+.sp-app.is-focus:has(.sp-lyrics-host[data-lyrics="none"]) .sp-stage {
+  margin-top: auto;
+}
+.sp-app.is-focus:has(.sp-lyrics-host[data-lyrics="none"]) .sp-controls {
+  margin-bottom: auto;
+}
+/* Unsynced (plain) lyrics, or a synced track before its first timestamp:
+   there is no current `.cur` line, so show the full block instead of an empty
+   focus area. It scrolls inside a capped height and uses the focus font size. */
+.sp-app.is-focus .sp-focus-lyrics .lyr-lines:not(:has(.lyr-line.cur)) {
+  overflow-y: auto;
+  max-height: min(42vh, 420px);
+}
+.sp-app.is-focus .sp-focus-lyrics .lyr-lines:not(:has(.lyr-line.cur)) .lyr-line {
+  display: block;
+  color: var(--text);
+  font-size: var(--sp-focus-lyrics-font, 21px);
+  opacity: 0.9;
+}
+/* No timestamps means the delay nudge is meaningless; keep the size control. */
+.sp-app.is-focus:has(.sp-lyrics-host[data-lyrics="plain"]) .sp-focus-tools .lyr-nudge,
+.sp-app.is-focus:has(.sp-lyrics-host[data-lyrics="plain"]) .sp-focus-tools .lyr-off {
+  display: none;
+}
+.sp-app.is-focus:has(.sp-lyrics-host[data-lyrics="plain"]) .sp-focus-font {
+  margin-left: 0;
+  padding-left: 0;
+  border-left: 0;
+}
 .sp-focus-font {
   display: inline-flex;
   align-items: center;

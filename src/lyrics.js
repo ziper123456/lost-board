@@ -61,6 +61,17 @@
       .filter(Boolean);
   }
 
+  // Layout-space box for the leaving-line clone. Uses element offsets rather
+  // than getBoundingClientRect so a CSS-scaled ancestor (the board zoom) does
+  // not scale the absolutely-positioned clone a second time.
+  function leavingCloneBox(node, linesEl) {
+    return {
+      left: Number(node.offsetLeft) || 0,
+      top: (Number(node.offsetTop) || 0) + (Number(linesEl.scrollTop) || 0),
+      width: Number(node.offsetWidth) || 0,
+    };
+  }
+
   // Stable key for a track (used for per-track sync offsets).
   function trackKey(track) {
     if (!track) return "";
@@ -88,7 +99,7 @@
     return FLAG_SVGS[String(lang || "").toLowerCase()] || "";
   }
 
-  const api = { activeIndex, focusWindow, focusOrder, positionMs, parsePlain, trackKey, targetsFor, flagSvg };
+  const api = { activeIndex, focusWindow, focusOrder, positionMs, parsePlain, leavingCloneBox, trackKey, targetsFor, flagSvg };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   global.LyricsUtil = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

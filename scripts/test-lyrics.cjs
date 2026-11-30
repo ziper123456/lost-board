@@ -31,6 +31,20 @@ assert.equal(L.positionMs({ progress_ms: 9900, playing: true, duration_ms: 10000
 assert.equal(L.positionMs({ progress_ms: 1000, playing: false, duration_ms: 10000 }, 0, 0, 250), 1250);
 assert.equal(L.positionMs(null, 0, 0, 0), 0);
 
+// Leaving-clone geometry must use layout offsets, not viewport rects: the board
+// zoom scales the tile, and a rect-based clone would be positioned/sized twice.
+assert.deepEqual(
+  L.leavingCloneBox(
+    { offsetLeft: 0, offsetTop: 12, offsetWidth: 300, getBoundingClientRect: () => ({ left: 999, top: 999, width: 450 }) },
+    { scrollTop: 4 }
+  ),
+  { left: 0, top: 16, width: 300 }
+);
+assert.deepEqual(
+  L.leavingCloneBox({ offsetLeft: 5, offsetTop: 0, offsetWidth: 100 }, { scrollTop: 0 }),
+  { left: 5, top: 0, width: 100 }
+);
+
 assert.deepEqual(L.parsePlain("a\n  b \n\nc\r\n"), ["a", "b", "c"]);
 assert.deepEqual(L.parsePlain("Hola mundo^Hello world\nOtra linea^Another line"), ["Hola mundo", "Otra linea"]);
 

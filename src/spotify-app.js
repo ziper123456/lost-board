@@ -276,6 +276,7 @@
       root.classList.remove("has-art-palette");
       for (const key of [
         "--sp-art-accent",
+        "--sp-art-strong",
         "--sp-art-secondary",
         "--sp-art-glow",
         "--sp-hero-bg",
@@ -292,15 +293,23 @@
         return;
       }
       const secondary = palette.secondary || accent;
-      const light = ctx.Colors ? ctx.Colors.luminance(accent) : 0.2;
+      // Keep the raw accent for the ambient wash/glow, but derive a contrast-safe
+      // variant for text/progress/buttons so pale covers stay readable.
+      const panel = getComputedStyle(root).getPropertyValue("--panel").trim() || "#fbf5ec";
+      const panelLight = ctx.Colors ? ctx.Colors.luminance(panel) > 0.55 : true;
+      const strong = ctx.Colors
+        ? ctx.Colors.clampLightness(accent, panelLight ? 0.18 : 0.6, panelLight ? 0.44 : 0.88)
+        : accent;
+      const onAccent = ctx.Colors ? ctx.Colors.contrastOn(strong) : "#fff";
       root.style.setProperty("--sp-art-accent", accent);
+      root.style.setProperty("--sp-art-strong", strong);
       root.style.setProperty("--sp-art-secondary", secondary);
       root.style.setProperty("--sp-art-glow", `color-mix(in srgb, ${accent} 22%, transparent)`);
       root.style.setProperty(
         "--sp-hero-bg",
         `linear-gradient(160deg, color-mix(in srgb, ${accent} 14%, var(--panel)), color-mix(in srgb, ${secondary} 8%, var(--panel)) 72%, var(--panel))`
       );
-      root.style.setProperty("--sp-art-on-accent", light > 0.55 ? "#1c1712" : "#fff");
+      root.style.setProperty("--sp-art-on-accent", onAccent);
       root.classList.add("has-art-palette");
     }
 
@@ -326,33 +335,47 @@
     }
 
     // ---- focus mode ---------------------------------------------------------
-    function setFocus(next, persist = true) {
+    function setFocus(next, persist = true, animate = true) {
       const on = !!next;
       if (on === focusOn) return;
       focusOn = on;
-      root.classList.toggle("is-focus", on);
-      ctx.setImmersive?.(on);
-      focusToggle.innerHTML = on ? COLLAPSE : EXPAND;
-      focusToggle.title = on ? "Exit focus (Esc)" : "Focus mode (F)";
-      focusToggle.setAttribute("aria-pressed", String(on));
-      const head = lyricsHost.querySelector(".lyr-head") || focusTools.querySelector(".lyr-head");
-      if (on) {
-        focusLyrics.hidden = false;
-        if (head) focusTools.appendChild(head);
-        focusTools.hidden = false;
-        focusLyrics.appendChild(lyricsHost);
-      } else {
-        if (head) {
-          const wrap = lyricsHost.querySelector(".lyr-wrap");
-          if (wrap) wrap.prepend(head);
+      const apply = () => {
+        root.classList.toggle("is-focus", on);
+        ctx.setImmersive?.(on);
+        focusToggle.innerHTML = on ? COLLAPSE : EXPAND;
+        focusToggle.title = on ? "Exit focus (Esc)" : "Focus mode (F)";
+        focusToggle.setAttribute("aria-pressed", String(on));
+        const head = lyricsHost.querySelector(".lyr-head") || focusTools.querySelector(".lyr-head");
+        if (on) {
+          focusLyrics.hidden = false;
+          if (head) focusTools.appendChild(head);
+          focusTools.hidden = false;
+          focusLyrics.appendChild(lyricsHost);
+        } else {
+          if (head) {
+            const wrap = lyricsHost.querySelector(".lyr-wrap");
+            if (wrap) wrap.prepend(head);
+          }
+          lyricsPanel.appendChild(lyricsHost);
+          focusTools.hidden = true;
+          focusLyrics.hidden = true;
         }
-        lyricsPanel.appendChild(lyricsHost);
-        focusTools.hidden = true;
-        focusLyrics.hidden = true;
-      }
-      if (persist) {
-        appSettings.focus = on;
-        ctx.saveState();
+        if (persist) {
+          appSettings.focus = on;
+          ctx.saveState();
+        }
+      };
+      const reduced =
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (animate && !reduced && typeof document.startViewTransition === "function") {
+        try {
+          document.startViewTransition(apply);
+        } catch {
+          apply();
+        }
+      } else {
+        apply();
       }
     }
 
@@ -413,7 +436,8 @@
       idleTimer = setTimeout(() => {
         if (idleBlocked()) return;
         // Transient: do not persist focus, so a fresh mount starts normal.
-        setFocus(true, false);
+        // Apply synchronously; the manual toggles use the view transition.
+        setFocus(true, false, false);
       }, minutes * 60_000);
     }
 
@@ -701,6 +725,37 @@
       }
     }
 
+    // Tonearm geometry derived from the CSS percentages (stage width = 1).
+    // The stylus radius from the disc centre is mapped linearly with progress,
+    // which is how a real record's groove spacing behaves; solving for the
+    // angle avoids the needle rushing inward early in the track.
+    const TONEARM = {
+      baseX: 0.8888,
+      baseY: 0.0938,
+      length: 0.431,
+      discX: 0.7155,
+      discY: 0.3655,
+      outerR: 0.314,
+      innerR: 0.13,
+      minAngle: -14,
+      maxAngle: 32.5,
+    };
+    function tonearmAngle(progress) {
+      const target = TONEARM.outerR - progress * (TONEARM.outerR - TONEARM.innerR);
+      let lo = TONEARM.minAngle;
+      let hi = TONEARM.maxAngle;
+      for (let i = 0; i < 20; i += 1) {
+        const mid = (lo + hi) / 2;
+        const rad = (mid * Math.PI) / 180;
+        const x = TONEARM.baseX - TONEARM.length * Math.sin(rad);
+        const y = TONEARM.baseY + TONEARM.length * Math.cos(rad);
+        const r = Math.hypot(x - TONEARM.discX, y - TONEARM.discY);
+        if (r > target) lo = mid;
+        else hi = mid;
+      }
+      return (lo + hi) / 2;
+    }
+
     function updateProgress() {
       const now = performance.now();
       const cur = Math.min(durationMs, playing ? anchorProgress + (now - anchorAt) : anchorProgress);
@@ -710,6 +765,10 @@
       durEl.textContent = fmtTime(durationMs);
       progressEl.setAttribute("aria-valuemax", String(Math.round(durationMs)));
       progressEl.setAttribute("aria-valuenow", String(Math.round(cur)));
+      // Real turntable: the stylus starts at the outer groove and tracks inward.
+      // Pausing parks it back at the outer edge.
+      const needle = playing && durationMs > 0 ? Math.min(1, Math.max(0, cur / durationMs)) : 0;
+      root.style.setProperty("--sp-tonearm-angle", `${tonearmAngle(needle).toFixed(2)}deg`);
     }
 
     function applyTrack(track) {
@@ -1285,10 +1344,23 @@
     }
 
     playBtn.addEventListener("click", async () => {
+      // Re-anchor before flipping so the progress/needle don't jump by the time
+      // elapsed since the last poll. Toggle the visual state optimistically so
+      // the disc stops and the tonearm parks immediately.
+      const now = performance.now();
+      const cur = Math.min(durationMs, playing ? anchorProgress + (now - anchorAt) : anchorProgress);
+      anchorProgress = cur;
+      anchorAt = now;
+      const next = !playing;
+      playing = next;
+      root.classList.toggle("is-playing", next);
+      playBtn.innerHTML = next ? PAUSE : PLAY;
+      updateProgress();
       try {
-        await ctx.native.spotifyPlay(!playing);
+        await ctx.native.spotifyPlay(next);
         await refreshNow();
       } catch (e) {
+        await refreshNow();
         showStatus(`Playback: ${e.message || e}`);
       }
     });
@@ -1417,7 +1489,7 @@
     // Lyrics share the existing renderer and its Focus/Full/translation logic.
     ctx.renderLyrics(lyricsHost, ctx.spotifyLyricsComp());
     buildFocusFontControls();
-    if (appSettings.focus) setFocus(true, false);
+    if (appSettings.focus) setFocus(true, false, false);
 
     ctx.subscribePlayback(container, (track) => {
       if (alive()) applyTrack(track);

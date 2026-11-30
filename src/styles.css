@@ -1411,7 +1411,7 @@ input[type="color"]:hover { border-color: var(--accent); }
 .lyr-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .lyr-track { font-size: 0.72em; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lyr-mode { font-size: 0.66em; padding: 1px 8px; flex: 0 0 auto; }
-.lyr-lines { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; scroll-behavior: smooth; }
+.lyr-lines { position: relative; flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; scroll-behavior: smooth; }
 .lyr-lines.focus { justify-content: center; overflow: hidden; }
 .lyr-line { font-size: 0.82em; line-height: 1.35; padding: 1px 0; color: var(--muted); transition: color 0.25s ease, opacity 0.25s ease, transform 0.25s ease; }
 .lyr-line.cur { color: var(--accent); font-weight: 600; animation: lyr-line-in 0.3s ease; }
