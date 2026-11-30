@@ -326,33 +326,47 @@
     }
 
     // ---- focus mode ---------------------------------------------------------
-    function setFocus(next, persist = true) {
+    function setFocus(next, persist = true, animate = true) {
       const on = !!next;
       if (on === focusOn) return;
       focusOn = on;
-      root.classList.toggle("is-focus", on);
-      ctx.setImmersive?.(on);
-      focusToggle.innerHTML = on ? COLLAPSE : EXPAND;
-      focusToggle.title = on ? "Exit focus (Esc)" : "Focus mode (F)";
-      focusToggle.setAttribute("aria-pressed", String(on));
-      const head = lyricsHost.querySelector(".lyr-head") || focusTools.querySelector(".lyr-head");
-      if (on) {
-        focusLyrics.hidden = false;
-        if (head) focusTools.appendChild(head);
-        focusTools.hidden = false;
-        focusLyrics.appendChild(lyricsHost);
-      } else {
-        if (head) {
-          const wrap = lyricsHost.querySelector(".lyr-wrap");
-          if (wrap) wrap.prepend(head);
+      const apply = () => {
+        root.classList.toggle("is-focus", on);
+        ctx.setImmersive?.(on);
+        focusToggle.innerHTML = on ? COLLAPSE : EXPAND;
+        focusToggle.title = on ? "Exit focus (Esc)" : "Focus mode (F)";
+        focusToggle.setAttribute("aria-pressed", String(on));
+        const head = lyricsHost.querySelector(".lyr-head") || focusTools.querySelector(".lyr-head");
+        if (on) {
+          focusLyrics.hidden = false;
+          if (head) focusTools.appendChild(head);
+          focusTools.hidden = false;
+          focusLyrics.appendChild(lyricsHost);
+        } else {
+          if (head) {
+            const wrap = lyricsHost.querySelector(".lyr-wrap");
+            if (wrap) wrap.prepend(head);
+          }
+          lyricsPanel.appendChild(lyricsHost);
+          focusTools.hidden = true;
+          focusLyrics.hidden = true;
         }
-        lyricsPanel.appendChild(lyricsHost);
-        focusTools.hidden = true;
-        focusLyrics.hidden = true;
-      }
-      if (persist) {
-        appSettings.focus = on;
-        ctx.saveState();
+        if (persist) {
+          appSettings.focus = on;
+          ctx.saveState();
+        }
+      };
+      const reduced =
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (animate && !reduced && typeof document.startViewTransition === "function") {
+        try {
+          document.startViewTransition(apply);
+        } catch {
+          apply();
+        }
+      } else {
+        apply();
       }
     }
 
@@ -413,7 +427,8 @@
       idleTimer = setTimeout(() => {
         if (idleBlocked()) return;
         // Transient: do not persist focus, so a fresh mount starts normal.
-        setFocus(true, false);
+        // Apply synchronously; the manual toggles use the view transition.
+        setFocus(true, false, false);
       }, minutes * 60_000);
     }
 
@@ -710,6 +725,10 @@
       durEl.textContent = fmtTime(durationMs);
       progressEl.setAttribute("aria-valuemax", String(Math.round(durationMs)));
       progressEl.setAttribute("aria-valuenow", String(Math.round(cur)));
+      // Real turntable: the stylus starts at the outer groove and tracks inward.
+      // Pausing parks it back at the outer edge.
+      const needle = playing && durationMs > 0 ? Math.min(1, Math.max(0, cur / durationMs)) : 0;
+      root.style.setProperty("--sp-tonearm-angle", `${(4 + needle * 28).toFixed(2)}deg`);
     }
 
     function applyTrack(track) {
@@ -1285,10 +1304,23 @@
     }
 
     playBtn.addEventListener("click", async () => {
+      // Re-anchor before flipping so the progress/needle don't jump by the time
+      // elapsed since the last poll. Toggle the visual state optimistically so
+      // the disc stops and the tonearm parks immediately.
+      const now = performance.now();
+      const cur = Math.min(durationMs, playing ? anchorProgress + (now - anchorAt) : anchorProgress);
+      anchorProgress = cur;
+      anchorAt = now;
+      const next = !playing;
+      playing = next;
+      root.classList.toggle("is-playing", next);
+      playBtn.innerHTML = next ? PAUSE : PLAY;
+      updateProgress();
       try {
-        await ctx.native.spotifyPlay(!playing);
+        await ctx.native.spotifyPlay(next);
         await refreshNow();
       } catch (e) {
+        await refreshNow();
         showStatus(`Playback: ${e.message || e}`);
       }
     });
@@ -1417,7 +1449,7 @@
     // Lyrics share the existing renderer and its Focus/Full/translation logic.
     ctx.renderLyrics(lyricsHost, ctx.spotifyLyricsComp());
     buildFocusFontControls();
-    if (appSettings.focus) setFocus(true, false);
+    if (appSettings.focus) setFocus(true, false, false);
 
     ctx.subscribePlayback(container, (track) => {
       if (alive()) applyTrack(track);

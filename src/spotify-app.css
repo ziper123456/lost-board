@@ -244,6 +244,7 @@
   aspect-ratio: 320 / 236;
   height: auto;
   margin: 0 auto;
+  view-transition-name: sp-vinyl;
 }
 
 .sp-sleeve {
@@ -283,7 +284,6 @@
   animation-play-state: paused;
 }
 .sp-app.is-playing .sp-disc { animation-play-state: running; }
-
 .sp-disc-label {
   position: absolute;
   left: 29.9%;
@@ -339,8 +339,8 @@
   border-radius: 3px;
   background: linear-gradient(#d8c6b2, #a78a6d);
   transform-origin: 50% 0;
-  transform: rotate(-14deg);
-  transition: transform 0.6s ease;
+  transform: rotate(var(--sp-tonearm-angle, 14deg));
+  transition: transform 0.8s linear;
   box-shadow: 0 2px 6px rgba(20, 14, 10, 0.25);
 }
 .sp-tonearm-arm::after {
@@ -353,8 +353,6 @@
   border-radius: 3px;
   background: #b49a7e;
 }
-.sp-app.is-playing .sp-tonearm-arm { transform: rotate(14deg); }
-
 @keyframes sp-spin { to { transform: rotate(360deg); } }
 
 /* ---- meta ---- */
@@ -1086,6 +1084,32 @@ html[data-theme="cozy"] .sp-play-main { color: #fff; }
 }
 .sp-app.is-focus .sp-focus-lyrics .lyr-line.cur .lyr-flag { display: none; }
 .sp-app.is-focus .sp-focus-lyrics .lyr-empty { text-align: center; }
+
+/* Focus enter/exit: morph the whole vinyl stage, fade the rest. */
+::view-transition-group(sp-vinyl) {
+  animation-duration: 480ms;
+  animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+::view-transition-old(root),
+::view-transition-new(root) { animation-duration: 300ms; }
+
+/* No lyrics in focus: hide the lyric tools/section and centre the player. */
+.sp-app.is-focus:has(.sp-lyrics-host[data-lyrics="none"]) {
+  padding-top: 0;
+}
+.sp-app.is-focus:has(.sp-lyrics-host[data-lyrics="none"]) .sp-focus-tools,
+.sp-app.is-focus:has(.sp-lyrics-host[data-lyrics="none"]) .sp-focus-lyrics {
+  display: none;
+}
+.sp-app.is-focus:has(.sp-lyrics-host[data-lyrics="none"]) .sp-hero {
+  padding-top: 0;
+}
+.sp-app.is-focus:has(.sp-lyrics-host[data-lyrics="none"]) .sp-stage {
+  margin-top: auto;
+}
+.sp-app.is-focus:has(.sp-lyrics-host[data-lyrics="none"]) .sp-controls {
+  margin-bottom: auto;
+}
 .sp-focus-font {
   display: inline-flex;
   align-items: center;

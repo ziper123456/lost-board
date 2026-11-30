@@ -2145,6 +2145,7 @@ async function renderLyricsBody(c, body) {
     );
 
   const emptyMsg = (msg) => {
+    body.dataset.lyrics = "none";
     fullRenderKey = "";
     focusNodes.clear();
     focusTrackKey = "";
@@ -2154,6 +2155,7 @@ async function renderLyricsBody(c, body) {
     emptyEl.textContent = msg;
   };
   const emptyLoading = (msg) => {
+    body.dataset.lyrics = "loading";
     fullRenderKey = "";
     focusNodes.clear();
     focusTrackKey = "";
@@ -2323,6 +2325,7 @@ async function renderLyricsBody(c, body) {
     }
     emptyEl.hidden = true;
     linesEl.hidden = false;
+    body.dataset.lyrics = "ready";
     linesEl.classList.toggle("focus", !effectiveFull);
 
     if (effectiveFull) {
