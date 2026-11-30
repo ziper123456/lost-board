@@ -276,6 +276,7 @@
       root.classList.remove("has-art-palette");
       for (const key of [
         "--sp-art-accent",
+        "--sp-art-strong",
         "--sp-art-secondary",
         "--sp-art-glow",
         "--sp-hero-bg",
@@ -292,15 +293,23 @@
         return;
       }
       const secondary = palette.secondary || accent;
-      const light = ctx.Colors ? ctx.Colors.luminance(accent) : 0.2;
+      // Keep the raw accent for the ambient wash/glow, but derive a contrast-safe
+      // variant for text/progress/buttons so pale covers stay readable.
+      const panel = getComputedStyle(root).getPropertyValue("--panel").trim() || "#fbf5ec";
+      const panelLight = ctx.Colors ? ctx.Colors.luminance(panel) > 0.55 : true;
+      const strong = ctx.Colors
+        ? ctx.Colors.clampLightness(accent, panelLight ? 0.18 : 0.6, panelLight ? 0.44 : 0.88)
+        : accent;
+      const onAccent = ctx.Colors ? ctx.Colors.contrastOn(strong) : "#fff";
       root.style.setProperty("--sp-art-accent", accent);
+      root.style.setProperty("--sp-art-strong", strong);
       root.style.setProperty("--sp-art-secondary", secondary);
       root.style.setProperty("--sp-art-glow", `color-mix(in srgb, ${accent} 22%, transparent)`);
       root.style.setProperty(
         "--sp-hero-bg",
         `linear-gradient(160deg, color-mix(in srgb, ${accent} 14%, var(--panel)), color-mix(in srgb, ${secondary} 8%, var(--panel)) 72%, var(--panel))`
       );
-      root.style.setProperty("--sp-art-on-accent", light > 0.55 ? "#1c1712" : "#fff");
+      root.style.setProperty("--sp-art-on-accent", onAccent);
       root.classList.add("has-art-palette");
     }
 

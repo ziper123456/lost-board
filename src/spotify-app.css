@@ -2,6 +2,7 @@
 
 .sp-app {
   --sp-art-accent: var(--accent);
+  --sp-art-strong: var(--accent);
   --sp-art-secondary: var(--accent);
   --sp-art-on-accent: #fff;
   position: relative;
@@ -930,25 +931,25 @@ html[data-theme="cozy"] .sp-play-main { color: #fff; }
 
 /* ---- cover-adaptive colours ---- */
 .sp-app.has-art-palette .sp-progress-fill,
-.sp-app.has-art-palette .sp-play-main { background: var(--sp-art-accent); }
-.sp-app.has-art-palette .sp-progress-fill::after { background: var(--sp-art-accent); }
+.sp-app.has-art-palette .sp-play-main { background: var(--sp-art-strong); }
+.sp-app.has-art-palette .sp-progress-fill::after { background: var(--sp-art-strong); }
 .sp-app.has-art-palette .sp-play-main {
   color: var(--sp-art-on-accent);
-  box-shadow: 0 10px 22px color-mix(in srgb, var(--sp-art-accent) 32%, transparent);
+  box-shadow: 0 10px 22px color-mix(in srgb, var(--sp-art-strong) 32%, transparent);
 }
 .sp-app.has-art-palette .sp-play-main:hover {
-  background: color-mix(in srgb, var(--sp-art-accent) 86%, #000);
+  background: color-mix(in srgb, var(--sp-art-strong) 86%, #000);
   color: var(--sp-art-on-accent);
 }
 .sp-app.has-art-palette .sp-sleeve {
   box-shadow: 0 16px 32px color-mix(in srgb, var(--sp-art-accent) 26%, transparent);
 }
 .sp-app.has-art-palette .sp-cover:hover,
-.sp-app.has-art-palette .sp-cover:focus-visible { border-color: var(--sp-art-accent); }
-.sp-app.has-art-palette .sp-lyrics-host .lyr-line.cur { color: var(--sp-art-accent); }
+.sp-app.has-art-palette .sp-cover:focus-visible { border-color: var(--sp-art-strong); }
+.sp-app.has-art-palette .sp-lyrics-host .lyr-line.cur { color: var(--sp-art-strong); }
 .sp-app.has-art-palette .sp-splitter:hover .sp-splitter-grip,
 .sp-app.has-art-palette .sp-splitter:focus-visible .sp-splitter-grip,
-.sp-app.has-art-palette .sp-splitter.is-dragging .sp-splitter-grip { background: var(--sp-art-accent); }
+.sp-app.has-art-palette .sp-splitter.is-dragging .sp-splitter-grip { background: var(--sp-art-strong); }
 
 /* ---- focus mode ---- */
 .sp-focus-toggle {
@@ -1067,7 +1068,7 @@ html[data-theme="cozy"] .sp-play-main { color: #fff; }
 .sp-app.is-focus .sp-focus-lyrics .lyr-empty { text-align: center !important; }
 .sp-app.is-focus .sp-focus-lyrics .lyr-line:not(.cur) { display: none; }
 .sp-app.is-focus .sp-focus-lyrics .lyr-line.cur {
-  color: var(--sp-art-accent, var(--accent));
+  color: var(--sp-art-strong, var(--accent));
   font-size: var(--sp-focus-lyrics-font, 21px);
   font-weight: 600;
   line-height: 1.35;
