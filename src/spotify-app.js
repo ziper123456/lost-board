@@ -1028,17 +1028,17 @@
             if (stop()) return;
             // Case rotates back to horizontal.
             const sleeveFrom = getComputedStyle(sleeveEl).transform;
-            await this.animate(sleeveEl, [{ transform: sleeveFrom }, { transform: "rotate(0deg)" }], dur(340));
+            await this.animate(sleeveEl, [{ transform: sleeveFrom }, { transform: "rotate(0deg)" }], dur(320));
             if (stop()) return;
-            // Disc nudges out of the case, then slides back into it.
+            // Disc is pulled far out of the sleeve, then slides back inside it.
             await this.animate(
               discEl,
               [
                 { translate: "0 0" },
-                { translate: `${dirOut * -14}px 0` },
-                { translate: `${dirOut * 6}px 0` },
+                { translate: "34% 0" },
+                { translate: "-50% 0" },
               ],
-              dur(380)
+              dur(440)
             );
             if (stop()) return;
             // Old metadata starts fading as the case/disc leave.
@@ -1056,10 +1056,10 @@
               this.animate(
                 discEl,
                 [
-                  { translate: `${dirOut * 6}px 0`, opacity: 1 },
+                  { translate: "-50% 0", opacity: 1 },
                   { translate: `${dirOut * 90}px 0`, opacity: 0 },
                 ],
-                dur(500)
+                dur(460)
               ),
             ]);
             if (stop()) return;
@@ -1073,7 +1073,7 @@
             sleeveEl.style.transform = "rotate(0deg)";
             sleeveEl.style.translate = `${dirIn * 90}px 0`;
             sleeveEl.style.opacity = "0";
-            discEl.style.translate = "-60px 0";
+            discEl.style.translate = "-50% 0";
             discEl.style.opacity = "0";
             // Title/side/lyrics reveal while the new case enters.
             root.classList.remove("is-track-changing");
@@ -1090,10 +1090,10 @@
             await this.animate(
               discEl,
               [
-                { translate: "-60px 0", opacity: 0 },
+                { translate: "-50% 0", opacity: 0 },
                 { translate: "0 0", opacity: 1 },
               ],
-              dur(380)
+              dur(460)
             );
             if (stop()) return;
             const targetDuration = Number(this.target.duration_ms) || 0;
