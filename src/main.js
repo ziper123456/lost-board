@@ -2244,19 +2244,19 @@ async function renderLyricsBody(c, body) {
       node.remove();
       return;
     }
-    const rect = node.getBoundingClientRect();
-    const box = linesEl.getBoundingClientRect();
     const clone = node.cloneNode(true);
     clone.classList.remove("cur", "prev", "next");
     clone.classList.add("lyr-line-leaving");
     const style = getComputedStyle(node);
     // Keep the leaving clone inside the lyric list, clipped by its overflow,
     // instead of appending it to <body> where it floats over search/settings
-    // overlays (and can be positioned off the top of the viewport).
+    // overlays (and can be positioned off the top of the viewport). Use
+    // layout-space offsets so board zoom doesn't scale the clone twice.
+    const cloneBox = LyricsUtil.leavingCloneBox(node, linesEl);
     clone.style.position = "absolute";
-    clone.style.left = `${rect.left - box.left + linesEl.scrollLeft}px`;
-    clone.style.top = `${rect.top - box.top + linesEl.scrollTop}px`;
-    clone.style.width = `${rect.width}px`;
+    clone.style.left = `${cloneBox.left}px`;
+    clone.style.top = `${cloneBox.top}px`;
+    clone.style.width = `${cloneBox.width}px`;
     clone.style.fontSize = style.fontSize;
     clone.style.textAlign = getComputedStyle(linesEl).textAlign;
     clone.style.color = style.color;
@@ -2325,7 +2325,8 @@ async function renderLyricsBody(c, body) {
     }
     emptyEl.hidden = true;
     linesEl.hidden = false;
-    body.dataset.lyrics = "ready";
+    body.dataset.lyrics = plainFallback ? "plain" : "ready";
+    linesEl.classList.toggle("is-plain", plainFallback);
     linesEl.classList.toggle("focus", !effectiveFull);
 
     if (effectiveFull) {

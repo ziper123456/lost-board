@@ -1110,6 +1110,29 @@ html[data-theme="cozy"] .sp-play-main { color: #fff; }
 .sp-app.is-focus:has(.sp-lyrics-host[data-lyrics="none"]) .sp-controls {
   margin-bottom: auto;
 }
+/* Unsynced (plain) lyrics, or a synced track before its first timestamp:
+   there is no current `.cur` line, so show the full block instead of an empty
+   focus area. It scrolls inside a capped height and uses the focus font size. */
+.sp-app.is-focus .sp-focus-lyrics .lyr-lines:not(:has(.lyr-line.cur)) {
+  overflow-y: auto;
+  max-height: min(42vh, 420px);
+}
+.sp-app.is-focus .sp-focus-lyrics .lyr-lines:not(:has(.lyr-line.cur)) .lyr-line {
+  display: block;
+  color: var(--text);
+  font-size: var(--sp-focus-lyrics-font, 21px);
+  opacity: 0.9;
+}
+/* No timestamps means the delay nudge is meaningless; keep the size control. */
+.sp-app.is-focus:has(.sp-lyrics-host[data-lyrics="plain"]) .sp-focus-tools .lyr-nudge,
+.sp-app.is-focus:has(.sp-lyrics-host[data-lyrics="plain"]) .sp-focus-tools .lyr-off {
+  display: none;
+}
+.sp-app.is-focus:has(.sp-lyrics-host[data-lyrics="plain"]) .sp-focus-font {
+  margin-left: 0;
+  padding-left: 0;
+  border-left: 0;
+}
 .sp-focus-font {
   display: inline-flex;
   align-items: center;
