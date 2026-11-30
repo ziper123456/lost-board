@@ -285,6 +285,7 @@
   animation-play-state: paused;
 }
 .sp-app.is-playing .sp-disc { animation-play-state: running; }
+.sp-app.is-changing .sp-disc { animation-play-state: paused; }
 .sp-disc-label {
   position: absolute;
   left: 29.9%;
@@ -1152,6 +1153,25 @@ html[data-theme="cozy"] .sp-play-main { color: #fff; }
 }
 /* The app's side-panel lyrics keep their own font setting; only focus shows this. */
 .sp-lyrics-panel .sp-focus-font { display: none; }
+
+/* Track-change choreography: the head/side/queue/lyrics fade while the record
+   leaves, then reveal the new metadata at the midpoint. */
+.sp-head,
+.sp-side,
+.sp-queue-panel,
+.sp-cover-rack,
+.sp-focus-tools,
+.sp-focus-lyrics {
+  transition: opacity var(--sp-track-fade, 200ms) ease;
+}
+.sp-app.is-track-changing .sp-head,
+.sp-app.is-track-changing .sp-side,
+.sp-app.is-track-changing .sp-queue-panel,
+.sp-app.is-track-changing .sp-cover-rack,
+.sp-app.is-track-changing .sp-focus-tools,
+.sp-app.is-track-changing .sp-focus-lyrics {
+  opacity: 0;
+}
 
 /* ---- search overlay ---- */
 .sp-search {
