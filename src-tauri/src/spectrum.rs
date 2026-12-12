@@ -158,7 +158,13 @@ fn capture_loop(app: tauri::AppHandle, stop: std::sync::Arc<AtomicBool>) {
 }
 
 #[tauri::command]
-pub fn cinema_audio_start(app: tauri::AppHandle) -> Result<(), String> {
+pub async fn cinema_audio_start(app: tauri::AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || start_audio_sync(app))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn start_audio_sync(app: tauri::AppHandle) -> Result<(), String> {
     if RUNNING.swap(true, Ordering::SeqCst) {
         return Ok(());
     }
@@ -173,7 +179,13 @@ pub fn cinema_audio_start(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn cinema_audio_stop() -> Result<(), String> {
+pub async fn cinema_audio_stop() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(stop_audio_sync)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn stop_audio_sync() -> Result<(), String> {
     RUNNING.store(false, Ordering::SeqCst);
     if let Some(h) = handle().lock().unwrap().take() {
         let _ = h.join();

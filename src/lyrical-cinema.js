@@ -529,7 +529,16 @@
         const oldRecs = units;
         currentSec = line.sec || null;
         const outgoing = lineEl;
-        if (outgoing) exitLine(outgoing, lineTheme, W, H, fast);
+        if (outgoing) {
+          const adjacentGap = prev ? lineStart - Number(prev.t_ms || 0) : 99999;
+          if (adjacentGap < 1500) {
+            outgoing.style.transition = "opacity 0.12s ease";
+            outgoing.style.opacity = "0";
+            setTimeout(() => outgoing.remove(), 160);
+          } else {
+            exitLine(outgoing, lineTheme, W, H, fast);
+          }
+        }
         lineTheme = theme;
         lineEl = document.createElement("div");
         lineEl.className = "lc-line";

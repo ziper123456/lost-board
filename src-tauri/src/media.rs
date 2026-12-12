@@ -331,13 +331,17 @@ mod platform {
 }
 
 #[tauri::command]
-pub fn media_now_playing(session_id: Option<String>) -> Result<MediaInfo, String> {
-    platform::now_playing(session_id)
+pub async fn media_now_playing(session_id: Option<String>) -> Result<MediaInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || platform::now_playing(session_id))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn media_sessions() -> Result<Vec<MediaSession>, String> {
-    platform::list_sessions()
+pub async fn media_sessions() -> Result<Vec<MediaSession>, String> {
+    tauri::async_runtime::spawn_blocking(platform::list_sessions)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[derive(Serialize, Clone)]
@@ -365,7 +369,17 @@ fn norm_text(s: &str) -> String {
 /// Fallback artwork for players that do not expose an SMTC thumbnail. Uses the
 /// public iTunes Search API (no key) and caches by title/artist for the process.
 #[tauri::command]
-pub fn media_cover_lookup(
+pub async fn media_cover_lookup(
+    title: String,
+    artist: String,
+    duration_ms: u64,
+) -> Result<Option<CoverLookup>, String> {
+    tauri::async_runtime::spawn_blocking(move || cover_lookup_sync(title, artist, duration_ms))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn cover_lookup_sync(
     title: String,
     artist: String,
     duration_ms: u64,
