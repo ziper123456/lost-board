@@ -542,8 +542,24 @@ async openFolder(path) {
     if (window.__TAURI__) return invoke("spotify_cover_palette", { url });
     return null;
   },
+  async mediaNowPlaying(sessionId) {
+    if (window.__TAURI__) return invoke("media_now_playing", { sessionId: sessionId || null });
+    return null;
+  },
+  async mediaSessions() {
+    if (window.__TAURI__) return invoke("media_sessions");
+    return [];
+  },
   async lyricsGet(title, artist, album, durationMs) {
     if (window.__TAURI__) return invoke("lyrics_get", { title, artist, album, durationMs });
+    return null;
+  },
+  async lyricsImportLocal(title, artist, album, durationMs) {
+    if (window.__TAURI__) return invoke("lyrics_import_local", { title, artist, album, durationMs });
+    return null;
+  },
+  async lyricsLocalRemove(title, artist, album, durationMs) {
+    if (window.__TAURI__) return invoke("lyrics_local_remove", { title, artist, album, durationMs });
     return null;
   },
   async lyricsDetect(text) {
@@ -1576,6 +1592,7 @@ function appContext() {
     renderLyrics: (container, comp) => renderLyricsBody(comp, container),
     spotifyLyricsComp,
     spotifyAppSettings,
+    lyricalCinemaSettings,
     openSettings: (tab) => {
       settingsEl.classList.remove("hidden");
       activateTab(tab || "grid");
@@ -1639,6 +1656,40 @@ function spotifyAppSettings() {
     Number.isFinite(animSpeed) && animSpeed >= 80 && animSpeed <= 300 ? Math.round(animSpeed) : 100;
   const idleMinutes = Number(s.autoFocusMinutes);
   s.autoFocusMinutes = SPOTIFY_AUTOFOCUS_MINUTES.includes(idleMinutes) ? idleMinutes : 1;
+  return s;
+}
+
+function lyricalCinemaSettings() {
+  if (!state.apps || typeof state.apps !== "object") state.apps = {};
+  const app = (state.apps.lyricalCinema = state.apps.lyricalCinema || {});
+  if (!app.settings || typeof app.settings !== "object") app.settings = {};
+  const s = app.settings;
+  const defaults = {
+    layout: "auto",
+    transition: "mixed",
+    intensity: 55,
+    wordSync: true,
+    carry: true,
+    camera: "drift",
+    background: "art",
+    glow: true,
+    autoAccent: true,
+    accent: "#ff9a62",
+    dim: 55,
+    showInfo: true,
+    idleClock: true,
+    clock24: true,
+    pauseMode: "dim",
+    fpsCap: 30,
+    lowPower: false,
+    reduceMotion: "auto",
+    offsetMs: 0,
+    sessionId: "",
+    autosync: false,
+  };
+  for (const [k, v] of Object.entries(defaults)) {
+    if (s[k] === undefined) s[k] = v;
+  }
   return s;
 }
 
@@ -4214,6 +4265,7 @@ function activateTab(tabName) {
   if (tabName === "frame") renderFrameSettings();
   if (tabName === "spotify") renderSpotifySettings();
   if (tabName === "lyrics") renderLyricsSettings();
+  if (tabName === "cinema") renderCinemaSettings();
   if (tabName === "projects") renderProjectsSettings();
   if (tabName === "config") renderConfigSettings();
   if (tabName === "backup") renderBackupSettings();
@@ -9171,6 +9223,218 @@ function setSlotApp(slotNumber, appId) {
   if (tabs.active === slot.slot) showSlot(slot.app ? slot.slot : 1);
   else renderAppBar();
   renderTabsSettings();
+}
+
+function renderCinemaSettings() {
+  const panel = document.getElementById("cinema-list");
+  if (!panel) return;
+  const s = lyricalCinemaSettings();
+  const core = window.LyricsCinemaCore || { layouts: ["flow", "stack", "hero"], transitions: ["fade", "rise", "wipe", "pop", "slam"] };
+  const refresh = () => {
+    const tabs = viewTabsConfig();
+    if (tabs.slots[tabs.active - 1]?.app === "lyricalCinema") showSlot(tabs.active);
+  };
+  let saveT = 0;
+  const scheduleSave = () => {
+    clearTimeout(saveT);
+    saveT = setTimeout(saveState, 300);
+  };
+
+  panel.innerHTML = "";
+  const heading = document.createElement("h3");
+  heading.textContent = "LyricalCinema app";
+  panel.appendChild(heading);
+
+  const hint = document.createElement("div");
+  hint.className = "item-row";
+  hint.innerHTML = `<span class="muted">Assign it to a tab slot under <b>Grid → App tabs</b>, then switch with Ctrl+1..9. It follows any Windows player via SMTC.</span>`;
+  panel.appendChild(hint);
+
+  const style = document.createElement("div");
+  style.className = "item-row";
+  style.innerHTML = `
+    <label>Layout
+      <select id="lc-layout">
+        <option value="auto" ${s.layout === "auto" ? "selected" : ""}>Auto</option>
+        ${core.layouts.map((x) => `<option value="${x}" ${s.layout === x ? "selected" : ""}>${x}</option>`).join("")}
+      </select>
+    </label>
+    <label>Transition
+      <select id="lc-transition">
+        <option value="mixed" ${s.transition === "mixed" ? "selected" : ""}>Mixed</option>
+        ${(core.transitionGroups || [])
+          .filter((x) => x !== "mixed")
+          .map((x) => `<option value="${x}" ${s.transition === x ? "selected" : ""}>${x}</option>`)
+          .join("")}
+        ${core.transitions.map((x) => `<option value="${x}" ${s.transition === x ? "selected" : ""}>${x}</option>`).join("")}
+      </select>
+    </label>
+    <label>Camera
+      <select id="lc-camera">
+        <option value="off" ${s.camera === "off" ? "selected" : ""}>Off</option>
+        <option value="drift" ${s.camera === "drift" ? "selected" : ""}>Slow drift</option>
+      </select>
+    </label>`;
+  panel.appendChild(style);
+
+  const feel = document.createElement("div");
+  feel.className = "item-row";
+  feel.innerHTML = `
+    <label>Intensity <input id="lc-intensity" type="range" min="0" max="100" step="5" value="${s.intensity}" /> <span class="muted" id="lc-intensity-val">${s.intensity}</span></label>
+    <label>Dim <input id="lc-dim" type="range" min="0" max="100" step="5" value="${s.dim}" /> <span class="muted" id="lc-dim-val">${s.dim}%</span></label>
+    <label><input id="lc-word" type="checkbox" class="switch" ${s.wordSync ? "checked" : ""} /> Word-by-word</label>
+    <label><input id="lc-glow" type="checkbox" class="switch" ${s.glow ? "checked" : ""} /> Glow</label>`;
+  panel.appendChild(feel);
+
+  const colour = document.createElement("div");
+  colour.className = "item-row";
+  colour.innerHTML = `
+    <label><input id="lc-autoaccent" type="checkbox" class="switch" ${s.autoAccent ? "checked" : ""} /> Album-art colour</label>
+    <label>Accent <input id="lc-accent" type="color" value="${escapeHtml(s.accent || "#ff9a62")}" /></label>
+    <label>Background
+      <select id="lc-background">
+        <option value="art" ${s.background === "art" ? "selected" : ""}>Blurred cover</option>
+        <option value="solid" ${s.background === "solid" ? "selected" : ""}>Gradient</option>
+      </select>
+    </label>`;
+  panel.appendChild(colour);
+
+  const info = document.createElement("div");
+  info.className = "item-row";
+  info.innerHTML = `
+    <label><input id="lc-info" type="checkbox" class="switch" ${s.showInfo ? "checked" : ""} /> Now-playing card</label>
+    <label><input id="lc-clock" type="checkbox" class="switch" ${s.idleClock ? "checked" : ""} /> Clock when idle/paused</label>
+    <label><input id="lc-clock24" type="checkbox" class="switch" ${s.clock24 ? "checked" : ""} /> 24-hour clock</label>
+    <label>Paused
+      <select id="lc-pause">
+        <option value="dim" ${s.pauseMode === "dim" ? "selected" : ""}>Dim</option>
+        <option value="clock" ${s.pauseMode === "clock" ? "selected" : ""}>Show clock</option>
+      </select>
+    </label>`;
+  panel.appendChild(info);
+
+  const perf = document.createElement("div");
+  perf.className = "item-row";
+  perf.innerHTML = `
+    <label>FPS cap
+      <select id="lc-fps">
+        <option value="30" ${s.fpsCap === 30 ? "selected" : ""}>30</option>
+        <option value="60" ${s.fpsCap === 60 ? "selected" : ""}>60</option>
+      </select>
+    </label>
+    <label><input id="lc-lowpower" type="checkbox" class="switch" ${s.lowPower ? "checked" : ""} /> Low power</label>
+    <label>Reduced motion
+      <select id="lc-reduced">
+        <option value="auto" ${s.reduceMotion === "auto" ? "selected" : ""}>Auto</option>
+        <option value="on" ${s.reduceMotion === "on" ? "selected" : ""}>On</option>
+        <option value="off" ${s.reduceMotion === "off" ? "selected" : ""}>Off</option>
+      </select>
+    </label>`;
+  panel.appendChild(perf);
+
+  const sync = document.createElement("div");
+  sync.className = "item-row";
+  sync.innerHTML = `
+    <label>Global offset <input id="lc-offset" type="range" min="-2000" max="2000" step="50" value="${s.offsetMs}" /> <span class="muted" id="lc-offset-val">${s.offsetMs > 0 ? "+" : ""}${s.offsetMs} ms</span></label>
+    <label>Player
+      <select id="lc-session"><option value="">Automatic (active player)</option></select>
+    </label>
+    <span class="muted">Per-track offsets are shared with the Lyrics tile (±5 s).</span>`;
+  panel.appendChild(sync);
+
+  const resetRow = document.createElement("div");
+  resetRow.className = "item-row";
+  resetRow.innerHTML = `<button class="btn ghost" id="lc-reset">Reset LyricalCinema settings</button>`;
+  panel.appendChild(resetRow);
+
+  const bind = (id, key, kind) => {
+    const el = panel.querySelector(id);
+    if (!el) return;
+    el.addEventListener(kind === "input" ? "input" : "change", (e) => {
+      if (kind === "checked") s[key] = e.target.checked;
+      else if (kind === "number") s[key] = Number(e.target.value);
+      else s[key] = e.target.value;
+      if (kind === "input") scheduleSave();
+      else saveState();
+      if (kind !== "input") refresh();
+    });
+  };
+
+  bind("#lc-layout", "layout");
+  bind("#lc-transition", "transition");
+  bind("#lc-camera", "camera");
+  bind("#lc-background", "background");
+  bind("#lc-pause", "pauseMode");
+  bind("#lc-reduced", "reduceMotion");
+  bind("#lc-fps", "fpsCap", "number");
+  bind("#lc-word", "wordSync", "checked");
+  bind("#lc-glow", "glow", "checked");
+  bind("#lc-autoaccent", "autoAccent", "checked");
+  bind("#lc-info", "showInfo", "checked");
+  bind("#lc-clock", "idleClock", "checked");
+  bind("#lc-clock24", "clock24", "checked");
+  bind("#lc-lowpower", "lowPower", "checked");
+  bind("#lc-accent", "accent");
+  bind("#lc-offset", "offsetMs", "number");
+
+  const intensity = panel.querySelector("#lc-intensity");
+  const intensityVal = panel.querySelector("#lc-intensity-val");
+  intensity.addEventListener("input", (e) => {
+    s.intensity = Number(e.target.value);
+    intensityVal.textContent = String(s.intensity);
+    scheduleSave();
+  });
+  intensity.addEventListener("change", refresh);
+
+  const dim = panel.querySelector("#lc-dim");
+  const dimVal = panel.querySelector("#lc-dim-val");
+  dim.addEventListener("input", (e) => {
+    s.dim = Number(e.target.value);
+    dimVal.textContent = `${s.dim}%`;
+    scheduleSave();
+  });
+  dim.addEventListener("change", refresh);
+
+  const offset = panel.querySelector("#lc-offset");
+  const offsetVal = panel.querySelector("#lc-offset-val");
+  offset.addEventListener("input", (e) => {
+    s.offsetMs = Number(e.target.value);
+    offsetVal.textContent = `${s.offsetMs > 0 ? "+" : ""}${s.offsetMs} ms`;
+    scheduleSave();
+  });
+  offset.addEventListener("change", refresh);
+
+  resetRow.querySelector("#lc-reset").addEventListener("click", () => {
+    delete state.apps.lyricalCinema;
+    saveState();
+    renderCinemaSettings();
+    refresh();
+  });
+
+  const sessionEl = panel.querySelector("#lc-session");
+  void (async () => {
+    try {
+      const list = (await native.mediaSessions()) || [];
+      if (!list.length) return;
+      sessionEl.innerHTML =
+        `<option value="">Automatic (active player)</option>` +
+        list
+          .map(
+            (x) =>
+              `<option value="${escapeHtml(x.id)}" ${s.sessionId === x.id ? "selected" : ""}>${escapeHtml(
+                x.title ? `${x.title} — ${x.artist || ""}` : x.app_id || x.id
+              )}</option>`
+          )
+          .join("");
+      sessionEl.addEventListener("change", (e) => {
+        s.sessionId = e.target.value;
+        saveState();
+        refresh();
+      });
+    } catch {
+      /* SMTC may be unavailable outside Windows; keep automatic */
+    }
+  })();
 }
 
 function renderDesignSettings() {

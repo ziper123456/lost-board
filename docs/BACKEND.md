@@ -166,6 +166,11 @@ Spotify calls.
 | `lyrics_translations_clear()` | `→ Result<()>` | Clear translation cache. |
 | `lyrics_translations_export()` | `→ Result<Option<usize>>` | Save cache as pretty JSON. |
 | `lyrics_translations_import()` | `→ Result<Option<usize>>` | Merge without overwriting; returns added count. |
+| `lyrics_import_local(title, artist, album, duration_ms)` | `→ Result<Option<LyricsResult>>` | Pick an `.lrc`, parse it (incl. enhanced word tags), store in `lyrics-local.json`, return it. Local lyrics win over LRCLIB. |
+| `lyrics_local_remove(title, artist, album, duration_ms)` | `→ Result<bool>` | Remove a stored local LRC for a track. |
+
+Enhanced LRC `<mm:ss.xx>word` tags are parsed into `LyricsLine.words`; older cache entries load
+via `#[serde(default)]` and fall back to the estimated word timings in the frontend.
 
 `opencode` resolution: `OPENCODE_BIN` → `%ProgramFiles%\nodejs\node_modules\opencode-ai\bin\opencode.exe`
 → `%APPDATA%\npm\node_modules\opencode-ai\bin\opencode.exe` → `cmd /C opencode`. Runs
@@ -270,6 +275,18 @@ Container `lost-board-libretranslate`, image `libretranslate/libretranslate:late
 `--restart unless-stopped`. Nothing starts at launch; the UI drives start/stop. On exit the
 container is stopped unless keep-running is set.
 
+### 2.10 Windows media (SMTC)
+
+| Command | Args → Return | Behaviour |
+|---|---|---|
+| `media_now_playing(session_id?)` | `Option<String> → Result<MediaInfo>` | Reads the active/selected Windows SMTC session: app id, title, artist, album, duration, position, playing, artwork, palette. Falls back to the current session, then the first playing session. |
+| `media_sessions()` | `→ Result<Vec<MediaSession>>` | Lists SMTC sessions (app id, title, artist, playing) for the player picker. |
+
+SMTC runs on a pool thread with a COM MTA apartment. Async WinRT operations are polled with a
+short timeout, so a misbehaving player can never hang the app. Artwork reading currently times
+out for some sessions (`IRandomAccessStreamReference::OpenReadAsync`); metadata/timeline are
+unaffected and the frontend falls back to Spotify cover art when the track matches.
+
 ## 3. Data locations
 
 `app_data_dir()` = `%APPDATA%\dev.lostboard.app` on Windows.
@@ -278,6 +295,7 @@ container is stopped unless keep-running is set.
 |---|---|
 | `dashboard-state.json` (+ `.json.bak`) | Main config (frontend schema + Rust vocab keys) |
 | `lyrics-cache.json` | LRCLIB/lyrics.ovh results incl. negatives |
+| `lyrics-local.json` | User-imported `.lrc` lyrics keyed by track |
 | `lyrics-translations.json` | LLM/DeepL translation cache |
 | `images\<sha256>.<ext>` | Meme/image pool (no eviction) |
 | `favicons\<host>.ico` | Favicon cache (no eviction) |

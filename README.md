@@ -20,6 +20,9 @@ No account, no cloud sync, no telemetry, no server.
   search, playlists, artist rail, queue and focus mode with idle auto-focus.
 - **Lyrics** — LRCLIB synced lyrics with `lyrics.ovh` fallback, Focus/Full modes, per-track
   offsets, two translation targets (opencode LLM primary, DeepL fallback).
+- **LyricalCinema** (in progress) — full-screen kinetic-typography app tab for **any Windows
+  player** via SMTC: 38 layouts, 22 transitions, word-by-word reveal, local `.lrc` import,
+  album palette, idle clock, reduced motion.
 - **Vocab SRS** — 10,090-card deck, SM-2 scheduling, mastery buckets, capped sessions,
   struggling-first practice, hidden cards, masked context, conjugation, speech, drill popup.
 - **Live captions** — WASAPI render-loopback + Vosk, 10 downloadable language packs,
@@ -57,7 +60,7 @@ Plain-browser UI prototyping (native calls unavailable): `npm run dev:frontend` 
 |---|---|
 | **[docs/STATUS.md](docs/STATUS.md)** | Canonical feature inventory, recent PRs, known gaps, Phase 3 backlog |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Process/window model, data flows, persistence, security, extension points |
-| [docs/BACKEND.md](docs/BACKEND.md) | All 113 Tauri commands, state schema, caches, background services, build |
+| [docs/BACKEND.md](docs/BACKEND.md) | All 117 Tauri commands, state schema, caches, background services, build |
 | [docs/FRONTEND.md](docs/FRONTEND.md) | Boot sequence, state shape, 15 tile types, settings, theming, shortcuts, network |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Prereqs, run/build, tests, data locations, backup/restore, troubleshooting |
 | [docs/proposals/lyrics-cinema.md](docs/proposals/lyrics-cinema.md) | Proposal: kinetic “Cinema” lyrics mode (clean-room, not implemented) |
@@ -74,6 +77,8 @@ src/                         # frontend, shipped as-is (no bundler)
   main.js                    # state, grid, 15 tile renderers, settings, theming, schedulers
   styles.css                 # tokens + layout + tile styling
   spotify-app.js/.css        # full-screen Spotify app tab (turntable, search, artist rail)
+  lyrical-cinema.js/.css     # LyricalCinema app tab (SMTC, HUD, render loop)
+  lyrics-cinema-core.js      # pure: 38 layouts, 22 transitions, clock, word timing
   drill.html                 # vocab drill popup (review / practice / lyrics)
   conjugate.js               # ES/DE conjugation (drill)
   vocab-match.js             # article-aware answer matching (drill)
@@ -86,9 +91,10 @@ src/                         # frontend, shipped as-is (no bundler)
   gifs/                      # bundled meme/frame assets
 
 src-tauri/                   # Rust backend
-  src/lib.rs                 # ~113 commands, state, Spotify, lyrics, vocab, tray, windows
+  src/lib.rs                 # ~117 commands, state, Spotify, lyrics, vocab, tray, windows
   src/captions.rs            # WASAPI loopback + Vosk engine + model manager
   src/captions_translate.rs  # LibreTranslate/Docker lifecycle + DeepL fallback + polish
+  src/media.rs               # Windows SMTC any-player metadata/timeline bridge
   src/bin/caption_spike.rs   # developer-only audio spike binary
   build.rs                   # extracts/links the bundled Vosk SDK on Windows
   tauri.conf.json            # window, bundle resources, CSP

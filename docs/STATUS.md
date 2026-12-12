@@ -10,9 +10,9 @@
 
 | Fact | Value | Evidence |
 |---|---|---|
-| Native Tauri commands | **113** | `src-tauri/src/{lib,captions,captions_translate}.rs` |
+| Native Tauri commands | **117** | `src-tauri/src/{lib,captions,captions_translate}.rs` |
 | Tile kinds | **15** | `src/main.js` `KIND_DEFAULTS` |
-| Settings tabs | **19** | `src/index.html` |
+| Settings tabs | **20** | `src/index.html` |
 | Built-in themes | **12** | `src/main.js` `THEMES` |
 | Design presets | **6** (Default, Cozy, Glass, Neon, Soft, Terminal) | `DESIGN_PRESETS` |
 | Vocabulary deck | **10,090 cards** + 4.38 MB enrichment | `src-tauri/resources/cards.csv`, `cards-extra.json` |
@@ -70,6 +70,23 @@
   alignment, context dim/size, up to two translation targets per source language.
 - ✅ **Translation** — offline language detection (`whatlang`), **opencode CLI LLM** primary,
   optional DeepL fallback, disk translation cache + export/import.
+
+### LyricalCinema (new app tab — in progress)
+
+- ✅ **Any Windows player** via SMTC: title/artist/album, duration, position, play state and
+  active-session selection (`media_now_playing`, `media_sessions`), with Spotify poll fallback.
+- ✅ **App tab** `LostBoardApps.lyricalCinema`, assignable to slots 2–9 and switched with
+  `Ctrl+1..9`; 20th **Cinema** settings tab.
+- ✅ **38 layouts** (auto + 37) and **22 transitions** + mixed/energetic/smooth/letters pools,
+  deterministic per-line director, word-by-word reveal, shared-word-ready core.
+- ✅ **Playback clock** (`LyricsClock`) with gentle drift correction and seek snap; per-track
+  offsets shared with the Lyrics tile; SMTC latency handled by interpolation.
+- ✅ **Local `.lrc` import** (Rust picker, `lyrics-local.json`) and enhanced-LRC word timings
+  (`<mm:ss.xx>word`), preferred over LRCLIB.
+- ✅ Album-art palette, blurred cover/gradient backgrounds, HUD, idle clock, pause modes, reduced
+  motion, 30/60 fps cap, auto-degrade.
+- ⏳ **Next:** SMTC album artwork (OpenReadAsync currently times out), WASAPI/FFT audio reactivity,
+  camera follow/stream/vertical modes, section/mood engine, autosync, shared audio tap.
 
 ### Learning, media, audio
 

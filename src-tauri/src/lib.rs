@@ -15,6 +15,7 @@ use base64::Engine;
 
 mod captions;
 mod captions_translate;
+mod media;
 use captions::{
     caption_clear, caption_devices, caption_download_model, caption_models, caption_open_folder,
     caption_poll, caption_remove_model, caption_save, caption_set_device, caption_start,
@@ -2321,7 +2322,7 @@ LIMIT 40"#
 }
 
 #[derive(serde::Serialize, Clone, Debug, PartialEq)]
-struct CoverPalette {
+pub(crate) struct CoverPalette {
     accent: String,
     secondary: String,
 }
@@ -2356,6 +2357,20 @@ fn rgb_to_hsl(r: u8, g: u8, b: u8) -> (f32, f32, f32) {
 
 fn hex_color(r: u8, g: u8, b: u8) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+/// Decode an image and derive the accent/secondary pair. Shared by the Spotify
+/// cover command and the Windows media (SMTC) source.
+pub(crate) fn palette_from_image_bytes(bytes: &[u8]) -> Result<CoverPalette, String> {
+    let img = image::load_from_memory(bytes).map_err(|e| format!("decode cover: {e}"))?;
+    let small = img
+        .resize_exact(64, 64, image::imageops::FilterType::Triangle)
+        .to_rgb8();
+    let (accent, secondary) = pick_palette(small.pixels().map(|p| (p[0], p[1], p[2])));
+    Ok(CoverPalette {
+        accent: hex_color(accent.0, accent.1, accent.2),
+        secondary: hex_color(secondary.0, secondary.1, secondary.2),
+    })
 }
 
 /// Pick (accent, secondary) from image pixels: quantize to 4 bits/channel, then
@@ -2403,17 +2418,15 @@ async fn spotify_cover_palette(url: String) -> Result<CoverPalette, String> {
         return Ok(p);
     }
     let (_ext, bytes) = download_image(&url).await?;
-    let img = image::load_from_memory(&bytes).map_err(|e| format!("decode cover: {e}"))?;
-    let small = img
-        .resize_exact(64, 64, image::imageops::FilterType::Triangle)
-        .to_rgb8();
-    let (accent, secondary) = pick_palette(small.pixels().map(|p| (p[0], p[1], p[2])));
-    let palette = CoverPalette {
-        accent: hex_color(accent.0, accent.1, accent.2),
-        secondary: hex_color(secondary.0, secondary.1, secondary.2),
-    };
+    let palette = palette_from_image_bytes(&bytes)?;
     cover_palette_cache().lock().unwrap().insert(url, palette.clone());
     Ok(palette)
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+struct LyricWord {
+    t_ms: u64,
+    text: String,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
@@ -2423,6 +2436,9 @@ struct LyricsLine {
     /// Built-in bilingual translation (LRCLIB sometimes stores `original^translation`).
     #[serde(default)]
     alt: Option<String>,
+    /// Enhanced-LRC / lyricsfile word timings. Older caches omit this.
+    #[serde(default)]
+    words: Option<Vec<LyricWord>>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
@@ -2483,6 +2499,60 @@ fn persist_lyrics_cache(app: &tauri::AppHandle) {
     }
 }
 
+static LOCAL_LYRICS: std::sync::OnceLock<StdMutex<std::collections::HashMap<String, LyricsResult>>> =
+    std::sync::OnceLock::new();
+static LOCAL_LYRICS_LOADED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+fn local_lyrics() -> &'static StdMutex<std::collections::HashMap<String, LyricsResult>> {
+    LOCAL_LYRICS.get_or_init(|| StdMutex::new(std::collections::HashMap::new()))
+}
+
+fn local_lyrics_file(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
+    app.path()
+        .app_data_dir()
+        .ok()
+        .map(|d| d.join("lyrics-local.json"))
+}
+
+fn ensure_local_lyrics_loaded(app: &tauri::AppHandle) {
+    use std::sync::atomic::Ordering;
+    if LOCAL_LYRICS_LOADED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let Some(path) = local_lyrics_file(app) else { return };
+    if let Ok(text) = fs::read_to_string(&path) {
+        if let Ok(map) = serde_json::from_str::<std::collections::HashMap<String, LyricsResult>>(&text)
+        {
+            *local_lyrics().lock().unwrap() = map;
+        }
+    }
+}
+
+fn persist_local_lyrics(app: &tauri::AppHandle) {
+    let Some(path) = local_lyrics_file(app) else { return };
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let map = local_lyrics().lock().unwrap().clone();
+    if let Ok(text) = serde_json::to_string(&map) {
+        let tmp = path.with_extension("json.tmp");
+        if fs::write(&tmp, text).is_ok() {
+            let _ = fs::rename(&tmp, &path);
+        }
+    }
+}
+
+fn lyrics_key(title: &str, artist: &str, album: &str, duration_ms: u64) -> String {
+    format!(
+        "{}\u{1f}{}\u{1f}{}\u{1f}{}",
+        title.trim(),
+        artist.trim(),
+        album.trim(),
+        duration_ms / 1000
+    )
+}
+
 /// Parse an LRC tag like `mm:ss.xx` / `mm:ss.xxx` into milliseconds.
 fn parse_time_tag(tag: &str) -> Option<u64> {
     let (min_s, rest) = tag.split_once(':')?;
@@ -2500,6 +2570,47 @@ fn parse_time_tag(tag: &str) -> Option<u64> {
         _ => frac.get(..3)?.parse::<u64>().ok()?,
     };
     Some(minutes * 60_000 + seconds * 1000 + ms)
+}
+
+/// Parse enhanced-LRC inline word tags (`<mm:ss.xx>word`). Returns None when the
+/// line has no word timing, so old/plain LRC keeps its original text.
+fn parse_word_tags(raw: &str) -> Option<Vec<LyricWord>> {
+    let mut tags: Vec<(usize, u64, usize)> = Vec::new();
+    let mut cursor = 0usize;
+    while let Some(rel) = raw[cursor..].find('<') {
+        let start = cursor + rel;
+        let Some(end_rel) = raw[start..].find('>') else { break };
+        let end = start + end_rel;
+        if let Some(t) = parse_time_tag(raw[start + 1..end].trim()) {
+            tags.push((start, t, end + 1));
+        }
+        cursor = end + 1;
+    }
+    if tags.is_empty() {
+        return None;
+    }
+    let mut out = Vec::new();
+    for (i, (tag_start, t, after)) in tags.iter().enumerate() {
+        let end = tags.get(i + 1).map(|x| x.0).unwrap_or(raw.len());
+        let mut text = raw[*after..end].trim().to_string();
+        if i == 0 {
+            let prefix = raw[..*tag_start].trim();
+            if !prefix.is_empty() {
+                text = format!("{prefix} {text}").trim().to_string();
+            }
+        }
+        if !text.is_empty() {
+            out.push(LyricWord {
+                t_ms: *t,
+                text,
+            });
+        }
+    }
+    if out.is_empty() {
+        None
+    } else {
+        Some(out)
+    }
 }
 
 /// Parse LRC text into sorted lines. Handles multiple timestamps per line,
@@ -2537,20 +2648,35 @@ fn parse_lrc(raw: &str) -> Vec<LyricsLine> {
             continue;
         }
         let raw = rest.trim();
+        // Enhanced LRC: <mm:ss.xx>word tags provide per-word timings.
+        let words = parse_word_tags(raw);
+        let line_text = match &words {
+            Some(ws) => ws
+                .iter()
+                .map(|w| w.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" "),
+            None => raw.to_string(),
+        };
         // Some providers store bilingual lines as `original^translation`.
-        let (text, alt) = match raw.split_once('^') {
+        let (text, alt) = match line_text.split_once('^') {
             Some((left, right)) => (
                 left.trim().to_string(),
                 Some(right.trim().to_string()).filter(|s| !s.is_empty()),
             ),
-            None => (raw.to_string(), None),
+            None => (line_text.trim().to_string(), None),
         };
         if text.is_empty() {
             continue;
         }
         for t in stamps {
             let t = (t as i64 + offset_ms).max(0) as u64;
-            out.push(LyricsLine { t_ms: t, text: text.clone(), alt: alt.clone() });
+            out.push(LyricsLine {
+                t_ms: t,
+                text: text.clone(),
+                alt: alt.clone(),
+                words: words.clone(),
+            });
         }
     }
     out.sort_by_key(|l| l.t_ms);
@@ -2708,7 +2834,11 @@ async fn lyrics_get(
         return Ok(None);
     }
     let secs = duration_ms / 1000;
-    let key = format!("{title}\u{1f}{artist}\u{1f}{album}\u{1f}{secs}");
+    let key = lyrics_key(&title, &artist, &album, duration_ms);
+    ensure_local_lyrics_loaded(&app);
+    if let Some(hit) = local_lyrics().lock().unwrap().get(&key).cloned() {
+        return Ok(Some(hit));
+    }
     ensure_lyrics_cache_loaded(&app);
     let cached = lyrics_cache().lock().unwrap().get(&key).cloned();
     if let Some(mut hit) = cached {
@@ -2769,6 +2899,61 @@ async fn lyrics_get(
     }
     persist_lyrics_cache(&app);
     Ok(result)
+}
+
+/// Import a local `.lrc` for one track. Parsed once, stored in
+/// `lyrics-local.json`, and preferred over LRCLIB on every later lookup.
+#[tauri::command]
+fn lyrics_import_local(
+    app: tauri::AppHandle,
+    title: String,
+    artist: String,
+    album: String,
+    duration_ms: u64,
+) -> Result<Option<LyricsResult>, String> {
+    let title = title.trim().to_string();
+    if title.is_empty() {
+        return Err("no track title".into());
+    }
+    let Some(path) = rfd::FileDialog::new()
+        .add_filter("LRC lyrics", &["lrc", "txt"])
+        .pick_file()
+    else {
+        return Ok(None);
+    };
+    let raw = fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    let synced = parse_lrc(&raw);
+    if synced.is_empty() {
+        return Err("no timestamped lines found in this file".into());
+    }
+    let result = LyricsResult {
+        synced,
+        plain: String::new(),
+        instrumental: false,
+        source: "local-lrc".into(),
+    };
+    ensure_local_lyrics_loaded(&app);
+    let key = lyrics_key(&title, &artist, &album, duration_ms);
+    local_lyrics().lock().unwrap().insert(key, result.clone());
+    persist_local_lyrics(&app);
+    Ok(Some(result))
+}
+
+#[tauri::command]
+fn lyrics_local_remove(
+    app: tauri::AppHandle,
+    title: String,
+    artist: String,
+    album: String,
+    duration_ms: u64,
+) -> Result<bool, String> {
+    ensure_local_lyrics_loaded(&app);
+    let key = lyrics_key(&title, &artist, &album, duration_ms);
+    let removed = local_lyrics().lock().unwrap().remove(&key).is_some();
+    if removed {
+        persist_local_lyrics(&app);
+    }
+    Ok(removed)
 }
 
 const LYRICS_LLM_MODEL: &str = "opencode-go/deepseek-v4.1-flash";
@@ -3889,6 +4074,8 @@ pub fn run() {
             spotify_search,
             spotify_add_to_queue,
             lyrics_get,
+            lyrics_import_local,
+            lyrics_local_remove,
             lyrics_detect,
             lyrics_translate,
             lyrics_translations_clear,
@@ -3903,6 +4090,8 @@ pub fn run() {
             spotify_seek,
             spotify_queue,
             get_system_stats,
+            media::media_now_playing,
+            media::media_sessions,
         ])
         .build(tauri::generate_context!())
         .expect("error while building lost-board");
@@ -6277,6 +6466,27 @@ mod srs_tests {
         assert_eq!(bilingual[1].text, "Mundo");
         assert_eq!(bilingual[1].alt, None);
     }
+
+    #[test]
+    fn lrc_parsing_reads_enhanced_word_timings() {
+        let lines = parse_lrc("[00:01.00]<00:01.00>Hello <00:01.40>world\n");
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].text, "Hello world");
+        let words = lines[0].words.as_ref().unwrap();
+        assert_eq!(words.len(), 2);
+        assert_eq!(words[0].t_ms, 1000);
+        assert_eq!(words[0].text, "Hello");
+        assert_eq!(words[1].t_ms, 1400);
+        assert_eq!(words[1].text, "world");
+    }
+
+    #[test]
+    fn lrc_without_word_tags_keeps_words_none() {
+        let lines = parse_lrc("[00:01.00]plain line");
+        assert!(lines[0].words.is_none());
+        assert_eq!(lines[0].text, "plain line");
+    }
+
 
     #[test]
     fn clean_title_strips_qualifiers() {
