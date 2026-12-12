@@ -4,6 +4,11 @@
 **Scope:** full repo review at `49d221d`
 **Date:** 2026-10-06
 
+> **Frozen historical review.** Findings cover the codebase through PR #58 (≈2026-10-30); later
+> work (#59–#70, including the full-screen Spotify app, captions translation, quick palette and
+> Cozy theme) is not reviewed here. For resolved/open status and current known gaps see
+> [`docs/STATUS.md`](docs/STATUS.md#known-gaps-and-accepted-risks).
+
 ---
 
 ## 1. Intent recap

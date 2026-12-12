@@ -12,6 +12,7 @@
     "test:match": "node scripts/test-match.cjs",
     "test:context": "node scripts/test-context.cjs",
     "test:colors": "node scripts/test-colors.cjs",
+    "test:palette": "node scripts/test-palette.cjs",
     "test:lyrics": "node scripts/test-lyrics.cjs",
     "test:backup": "node scripts/test-backup.cjs",
     "enrich": "node scripts/enrich-vocab.mjs",

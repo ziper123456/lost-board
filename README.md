@@ -1,107 +1,133 @@
 # lost-board
 
-Personal dashboard launcher — a single-user, local-only desktop app.
+A single-user, local-only **Windows desktop dashboard** built with Tauri v2. It replaces a browser
+start page with a customizable grid of live tiles: launch folders/solutions, scan repo roots, jump
+to Azure DevOps, control Spotify (tile + full-screen app), read synced lyrics, drill vocabulary
+with spaced repetition, rotate memes, caption system audio, and keep weather, news, a Vietnamese
+lunar calendar, translations, photos and system stats on one board.
 
-It replaces a browser start page and scattered bookmarks with a customizable grid of live
-"compartments": open folders / solutions / files, browse scanned repo projects, jump to Azure
-DevOps repos, control Spotify, drill vocabulary with spaced repetition, rotate memes, and see
-weather (with world clocks), news, a Vietnamese lunar calendar, translate text, framed photos,
-live system-audio captions, and system stats. Tiles are themed (built-in themes + a design-token layer) with per-tile
-context menus and an optional "hide header" immersive mode, and the board can be pinned as a
-desktop background with tray + autostart.
+No account, no cloud sync, no telemetry, no server.
 
-> **Spec & progress tracking live in this repo** so work can continue on any machine (e.g. a work PC).
-> See [`spec.md`](spec.md) (requirements) and [`PLAN.md`](PLAN.md) (roadmap / TODO).
+**[Current status & feature inventory →](docs/STATUS.md)** · **[Architecture →](docs/ARCHITECTURE.md)**
 
-## Architecture
+## Highlights
 
-- **Frontend:** plain HTML + CSS + JS (no bundler) — fast to start, easy to reason about.
-- **Backend:** [Tauri v2](https://v2.tauri.app) (Rust). Exposes native commands a webpage cannot do:
-  - `open_folder` / `open_solution` / `open_url` — open folders, files (`.sln` opens in VS, **never builds**), URLs
-  - `pick_folder` / `pick_solution` / `pick_icon` / `pick_image` — native file pickers
-  - `classify_path` — classify a dropped path (dir / solution / file / missing)
-  - `scan_project_root` — scan a repo root into projects with solutions
-  - `get_system_stats` — live CPU / RAM usage, disk usage, battery, uptime
-  - `fetch_rss` / `cache_favicon` — CORS-free feed fetch, on-disk favicon cache
-  - `load_state` / `save_state` — app-data JSON config with schema validation + `.bak` on corrupt
-  - `export_config` / `import_config` — move the config to another machine (secrets never exported)
-  - `backup_export` — timestamped bundle (config + localStorage + lyrics caches) to a chosen folder; keeps the newest 30
-  - `set_deepl_key` / `deepl_translate` (+ status/clear) — DeepL via OS secret store
-  - `spotify_*` — OAuth PKCE, now-playing, play/pause/skip/shuffle/repeat/volume/queue/jump
-  - `set_autostart` / `autostart_enabled` — launch on login (tray icon + background behind-mode)
-  - `list_monitors` / `apply_window_display` - default fullscreen startup + selected-monitor placement
-  - `read_vocab_cards` / `vocab_tick` (+ popup open/snooze/close, `vocab_popup_config`) — bundled CSV flashcards + drill popup
-  - `vocab_due_card` / `vocab_due_batch` / `vocab_practice_batch` / `vocab_record_review` — drill session selection + SM-2 grading (due cards, struggling-first, ungraded practice)
-  - `vocab_srs_stats` / `vocab_category_stats` / `vocab_pos_counts` / `vocab_srs_enabled` / `vocab_set_srs` / `vocab_reset_srs` — mastery buckets, per-category breakdown, part-of-speech counts, SRS toggle/reset
-  - `vocab_card_detail` / `vocab_set_popup_expanded` — per-card usage/conjugation enrichment + in-place drill resize
-  - `vocab_lyrics_batch` / `lyrics_phrase_count` — random translated lyric phrases from the lyric caches (ungraded drill category)
-  - `caption_start` / `caption_stop` / `caption_set_device` / `caption_poll` / `caption_devices` — WASAPI loopback + Vosk streaming captions
-  - `caption_models` / `caption_download_model` / `caption_remove_model` — on-demand Vosk language packs
-  - `caption_save` / `caption_open_folder` / `caption_clear` — Markdown transcript export/clear
-  - `caption_translate_batch` / `caption_translate_health` - local English translation batches + health
-  - `caption_translator_status` / `caption_translator_start` / `caption_translator_stop` / `caption_translator_set_keep_running` - app-managed LibreTranslate Docker lifecycle
-  - `set_popup_theme` / `get_popup_theme` — push the board's design tokens into the drill popup window
-  - `fetch_image_cached` / `import_image_file` / `load_cached_image` — disk-cached image pool (meme tile)
-  - `save_meme_png` / `save_meme_source` / `save_meme_captioned_gif` — captioned/static/animated exports
+- **15 tile kinds** — Folders & Files, Projects, Bookmarks, Azure DevOps, Weather, News,
+  Translate, Frame, Spotify, Lyrics, Captions, Vocab, Memes, Calendar, System.
+- **12 themes + design tokens** — Cozy pastel rotation, 6 design presets, Google Fonts,
+  per-tile colours/radius/shadow/typography, optional dynamic colours from the Spotify cover.
+- **Spotify done twice** — compact tile and a full-screen app tab with turntable/tonearm,
+  search, playlists, artist rail, queue and focus mode with idle auto-focus.
+- **Lyrics** — LRCLIB synced lyrics with `lyrics.ovh` fallback, Focus/Full modes, per-track
+  offsets, two translation targets (opencode LLM primary, DeepL fallback).
+- **Vocab SRS** — 10,090-card deck, SM-2 scheduling, mastery buckets, capped sessions,
+  struggling-first practice, hidden cards, masked context, conjugation, speech, drill popup.
+- **Live captions** — WASAPI render-loopback + Vosk, 10 downloadable language packs,
+  transcripts saved as Markdown, optional local LibreTranslate split view.
+- **Desktop integration** — tray, autostart, fullscreen-on-launch + monitor choice,
+  background mode (always-on-bottom/skip-taskbar), quick palette (`Ctrl+Space`), app tabs
+  (`Ctrl+1..9`), scheduled backups and config export/import.
 
-## Prerequisites (one-time, per machine)
+## Quick start
 
-- [Rust](https://rustup.rs) (stable toolchain)
-- **Windows:** [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022)
-  with the "Desktop development with C++" workload (provides the MSVC linker) — **required to compile**.
-  (If MSVC is absent, `cargo build` will fail at the linking step.)
-- [Node.js](https://nodejs.org) (for the Tauri CLI)
-- **Optional:** [Docker Desktop](https://www.docker.com/products/docker-desktop/) for local caption translation. The app starts the `libretranslate/libretranslate` container on demand; the first run pulls the image and Argos models.
+Prerequisites: Node 18+, Rust stable (MSVC), **Visual Studio Build Tools 2022 with “Desktop
+development with C++”** (the MSVC linker is required). Optional: Docker Desktop for local caption
+translation and the `opencode` CLI for LLM lyric/caption translation. Details in
+[docs/OPERATIONS.md](docs/OPERATIONS.md).
 
-## Run / Build
-
-```bash
-npm install          # installs the Tauri CLI
-npm run dev          # runs the app in a dev window (frontend served from src/)
-npm run build        # produces a release bundle in src-tauri/target/release/
+```powershell
+npm install
+npm run dev      # serves src/ on :1420 and starts the Tauri app
+npm run build    # release binary + installers under src-tauri/target/release/
 ```
 
-To run in a plain browser for quick UI prototyping (native calls no-op):
+Plain-browser UI prototyping (native calls unavailable): `npm run dev:frontend` → http://localhost:1420.
 
-```bash
-npx serve src        # or open src/index.html — native features are stubbed
-```
+### Spotify setup
+
+1. Create a Spotify developer app and add the redirect URI **exactly**
+   `http://127.0.0.1:3937/callback`.
+2. Settings → Spotify → paste the client ID → Connect (PKCE, no client secret).
+3. Playback control needs Spotify Premium/Connect; the callback port must be free and only one
+   app instance should run.
+
+## Documentation
+
+| Doc | Contents |
+|---|---|
+| **[docs/STATUS.md](docs/STATUS.md)** | Canonical feature inventory, recent PRs, known gaps, Phase 3 backlog |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Process/window model, data flows, persistence, security, extension points |
+| [docs/BACKEND.md](docs/BACKEND.md) | All 113 Tauri commands, state schema, caches, background services, build |
+| [docs/FRONTEND.md](docs/FRONTEND.md) | Boot sequence, state shape, 15 tile types, settings, theming, shortcuts, network |
+| [docs/OPERATIONS.md](docs/OPERATIONS.md) | Prereqs, run/build, tests, data locations, backup/restore, troubleshooting |
+| [docs/proposals/lyrics-cinema.md](docs/proposals/lyrics-cinema.md) | Proposal: kinetic “Cinema” lyrics mode (clean-room, not implemented) |
+| [spec.md](spec.md) | Historical requirements (EARS/AC). Partly predates current code — see STATUS |
+| [PLAN.md](PLAN.md) | Historical roadmap through Phase 2; Phase 3 backlog |
+| [REVIEW.md](REVIEW.md) | Historical code-review log (through PR #58) |
+| [plans/](plans/) | Per-feature implementation plans and corrections logs (archive) |
 
 ## Project layout
 
 ```
-src/                  # frontend (HTML/CSS/JS)
-  index.html          # topbar, dashboard grid container, settings overlay
-  styles.css          # theme tokens + layout
-  main.js             # state, grid rendering, compartment logic, settings wiring
-  drill.html          # vocab drill popup window (session loop + practice mode)
-  lunar.js            # Vietnamese lunar calendar + moon phase (calendar tile)
-  holidays.js         # offline holiday computation (Vietnam / Germany / Pakistan)
-src-tauri/            # Rust backend (Tauri v2)
-  Cargo.toml
-  tauri.conf.json
-  capabilities/default.json   # main window permissions
-  capabilities/drill.json     # drill popup permissions
-  resources/cards.csv # bundled vocabulary list (versioned snapshot)
-  src/lib.rs          # native commands
-  src/main.rs         # entry point
-spec.md               # feature specification (EARS requirements, ACs, error handling)
-PLAN.md               # roadmap + implementation TODO (cross-machine)
-plans/                # per-feature implementation plans + corrections logs
+src/                         # frontend, shipped as-is (no bundler)
+  index.html                 # shell: top bar, grid, settings, palette, preview
+  main.js                    # state, grid, 15 tile renderers, settings, theming, schedulers
+  styles.css                 # tokens + layout + tile styling
+  spotify-app.js/.css        # full-screen Spotify app tab (turntable, search, artist rail)
+  drill.html                 # vocab drill popup (review / practice / lyrics)
+  conjugate.js               # ES/DE conjugation (drill)
+  vocab-match.js             # article-aware answer matching (drill)
+  vocab-context.js           # masked example/context (drill)
+  lyrics.js                  # LRC parsing / active-line math / focus windows
+  palette.js                 # quick-palette scoring
+  backup.js                  # backup schedule helpers
+  colors.js                  # colour math for dynamic palettes
+  lunar.js / holidays.js     # Vietnamese lunar calendar + VN/DE/PK holidays
+  gifs/                      # bundled meme/frame assets
+
+src-tauri/                   # Rust backend
+  src/lib.rs                 # ~113 commands, state, Spotify, lyrics, vocab, tray, windows
+  src/captions.rs            # WASAPI loopback + Vosk engine + model manager
+  src/captions_translate.rs  # LibreTranslate/Docker lifecycle + DeepL fallback + polish
+  src/bin/caption_spike.rs   # developer-only audio spike binary
+  build.rs                   # extracts/links the bundled Vosk SDK on Windows
+  tauri.conf.json            # window, bundle resources, CSP
+  capabilities/              # main + drill window permissions
+  resources/cards.csv        # 10,090-card vocabulary deck
+  resources/cards-extra.json # 4.38 MB enrichment (pos, articles, examples, notes)
+  resources/vosk/            # committed Vosk SDK zip (extracted at build time)
+
+scripts/                     # Node tests + vocabulary data pipeline
+docs/                        # current architecture/API/ops/status docs
+spec.md PLAN.md REVIEW.md    # historical project records
+plans/                       # historical implementation plans
 ```
 
-## Status (updated 2026-10-15)
+## Tests and data tools
 
-Everything planned is built: fixed-column grid (drag + snap + resize, editable zoom),
-Folders & Files, Projects (root scanning), Bookmarks, Azure deep-links, Weather (with an
-animated weather card) + world clocks, News, Translate, Frame, System stats, Spotify
-(playback + shuffle/repeat + queue jump + seek), **Lyrics (synced from LRCLIB)**, Calendar
-(Vietnamese lunar + moon phase +
-holidays), Background mode (tray + autostart + always-on-bottom), Config export/import, six
-extra themes plus a design-token layer (Design tab, including optional dynamic colours from the
-Spotify cover), per-tile right-click context menus and a
-Hide-header mode, and Vocab (flashcard tile + drill popup + per-tile speech + **SM-2 spaced
-repetition** with mastery buckets, a per-category breakdown, capped drill sessions, a
-struggling-first pile and an ungraded practice mode). Service Healthcheck was dropped and its
-tab removed. **No open PRs, no open issues.** Details in [`PLAN.md`](PLAN.md), requirements in
-[`spec.md`](spec.md), review history in [`REVIEW.md`](REVIEW.md).
+```powershell
+npm run test:conjugate   # + test:match, test:context, test:colors, test:lyrics, test:backup
+node scripts/test-palette.cjs   # or: npm run test:palette
+cd src-tauri; cargo test              # 40 tests: SM-2, batches, backup, LRC, captions, translation
+```
+
+Vocabulary pipeline (offline, developer-only): `npm run enrich`, `repair:vocab`, `dedupe:vocab`,
+`audit:vocab`, `audit:vocab:llm`, `apply:vocab`, `fix:audit-translations`.
+
+## Data and privacy
+
+- Config: `%APPDATA%\dev.lostboard.app\dashboard-state.json` (+ `.json.bak`).
+- Caches: lyrics, translations, images, favicons, Google Fonts, transcripts, Vosk models — same
+  directory.
+- Secrets (DeepL key, Spotify client ID/tokens): **Windows Credential Manager**, service
+  `lost-board`. Never exported, never included in backups.
+- Backups: user-chosen folder, `lost-board-backup-*.json`, newest 30 kept.
+- Outbound calls: Spotify, LRCLIB/lyrics.ovh, Open-Meteo, RSS feeds, imgflip, DuckDuckGo icons,
+  Google Fonts, Wikidata/Wikipedia, DeepL (optional), `opencode` CLI (optional), LibreTranslate
+  (local Docker), alphacephei.com (Vosk models).
+
+## Known limitations
+
+Windows-first (WASAPI/Vosk are unconditional), `csp: null`, unvalidated `open_url`,
+no single-instance lock, unbounded image/favicon caches, no schema migrations, and no
+close-to-tray. Full list and security notes: [docs/STATUS.md](docs/STATUS.md#known-gaps-and-accepted-risks).
