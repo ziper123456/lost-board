@@ -5,7 +5,11 @@
 >
 > Reference: `C:\Program Files (x86)\Steam\steamapps\workshop\content\431960\3837239839`
 > (`index.html`, `project.json`). Code snapshot: `ad2e5d5` on `feat/lyrical-cinema`.
-> Updated: 2026-12-12.
+> Updated: 2026-12-13.
+>
+> Fidelity plan and PR-review findings: [`docs/POLISH.md`](POLISH.md).
+> A 100% row here means the feature and settings path exist, not that visual parity has
+> been accepted. `POLISH.md` is the true-replica gate.
 >
 > Percentages are **coverage estimates**, not line counts. A feature at 100% means the
 > behavior and settings path exist; it does not mean pixel-identical output.
