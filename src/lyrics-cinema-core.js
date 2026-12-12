@@ -1078,7 +1078,7 @@ function compRing(words){
       const predicted = this.anchorPos + (now - this.anchorAt);
       const delta = pos - predicted;
       this.lastDelta = delta;
-      if (!wasPlaying || Math.abs(delta) > 1500) {
+      if (!wasPlaying || delta > 2000 || delta < -4000) {
         this.anchorPos = pos;
         this.anchorAt = now;
       } else if (delta > 0) {
@@ -1087,7 +1087,9 @@ function compRing(words){
         this.anchorPos = predicted + Math.min(delta, 600) * 0.6;
         this.anchorAt = now;
       } else {
-        this.anchorPos = predicted + delta * 0.08;
+        // A 1–2 s backward report is normal SMTC jitter, not a seek. Only a
+        // real seek (handled above) may move the clock backwards.
+        this.anchorPos = predicted + delta * 0.03;
         this.anchorAt = now;
       }
       this.playing = true;

@@ -193,6 +193,10 @@
       let currentSec = null;
       let lastLayout = "";
       let lastPos = 0;
+      let buildCount = 0;
+      let applyCount = 0;
+      let changeCount = 0;
+      let lastBuildAt = 0;
       const audio = { low: 0, mid: 0, high: 0, rms: 0, avg: 0, lastKick: 0 };
       let unlistenSpectrum = null;
       let animation = 0;
@@ -450,6 +454,8 @@
 
       function buildLine(index) {
         if (!lyrics || !lyrics.synced || !lyrics.synced.length) return;
+        buildCount++;
+        lastBuildAt = performance.now();
         const line = lyrics.synced[index];
         if (!line) return;
         const next = lyrics.synced[index + 1];
@@ -720,7 +726,9 @@
       function updateFrame(now) {
         if (die()) return;
         const pos = clock.position(now);
-        const jumped = Math.abs(pos - lastPos) > 1200;
+        const jumpedForward = pos - lastPos > 2500;
+        const jumpedBack = pos - lastPos < -4000;
+        const jumped = jumpedForward || jumpedBack;
         lastPos = pos;
         if (lyrics && lyrics.synced && lyrics.synced.length) {
           const lead = 0.5;
@@ -859,11 +867,13 @@
 
       function applyTrack(next, at) {
         if (die() || !next || !next.title) return;
+        applyCount++;
         const key = window.LyricsUtil
           ? window.LyricsUtil.trackKey(next)
           : `${next.title}|${next.artist}|${next.album}|${next.duration_ms}`;
         const changed = key !== trackKey;
         if (changed) {
+          changeCount++;
           trackKey = key;
           track = next;
           lastLayout = "";
@@ -934,6 +944,10 @@
                 hot: w.el.classList.contains("is-hot"),
               })),
               next: lyrics && lyrics.synced ? lyrics.synced.slice(Math.max(0, lineIndex), lineIndex + 3).map((l) => ({ t: l.t_ms, text: l.text })) : [],
+              buildCount,
+              applyCount,
+              changeCount,
+              lastBuildAt,
             };
           },
         };
