@@ -4,7 +4,7 @@
 > **LyricalCinema** app tab.
 >
 > Reference: `C:\Program Files (x86)\Steam\steamapps\workshop\content\431960\3837239839`
-> (`index.html`, `project.json`). Code snapshot: `bf4d4d5` on `feat/lyrical-cinema`.
+> (`index.html`, `project.json`). Code snapshot: `2351729` on `feat/lyrical-cinema`.
 > Updated: 2026-12-12.
 >
 > Percentages are **coverage estimates**, not line counts. A feature at 100% means the
@@ -359,6 +359,7 @@ Coverage: **70%**.
 | `67fbfed` | Ignore SMTC backward jitter; stop current-line re-entry |
 | `ee9bc64` | Designed breaks, idle clock, ad-libs, credit filtering, RTL |
 | `bf4d4d5` | Immersive shell, `compStream` + classic director, exact entrance/exit themes |
+| `2351729` | Camera follow shots, stream live-line stacking, travel-in, section push/pan |
 
 ## Verification
 
