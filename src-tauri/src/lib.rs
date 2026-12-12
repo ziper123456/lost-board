@@ -2703,6 +2703,74 @@ fn normalize_bilingual(result: &mut LyricsResult) {
     }
 }
 
+fn yaml_u64(v: &serde_yaml::Value) -> Option<u64> {
+    v.as_u64()
+        .or_else(|| v.as_f64().map(|f| f.max(0.0).round() as u64))
+        .or_else(|| v.as_str().and_then(|s| s.trim().parse::<f64>().ok()).map(|f| f.max(0.0).round() as u64))
+}
+
+/// LRCLIB also exposes a YAML `lyricsfile` with per-word `start_ms` values.
+/// Parse it into LyricsLine/words; lines without a start are dropped.
+fn parse_lyricsfile(raw: &str) -> Vec<LyricsLine> {
+    let Ok(doc) = serde_yaml::from_str::<serde_yaml::Value>(raw) else {
+        return Vec::new();
+    };
+    let Some(lines) = doc.get("lines").and_then(|v| v.as_sequence()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for line in lines {
+        let Some(t) = line.get("start_ms").and_then(yaml_u64) else {
+            continue;
+        };
+        let text = line
+            .get("text")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if text.is_empty() {
+            continue;
+        }
+        let mut words = Vec::new();
+        if let Some(list) = line.get("words").and_then(|v| v.as_sequence()) {
+            for word in list {
+                let Some(wt) = word.get("start_ms").and_then(yaml_u64) else {
+                    continue;
+                };
+                let wtext = word
+                    .get("text")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                if !wtext.is_empty() {
+                    words.push(LyricWord {
+                        t_ms: wt,
+                        text: wtext,
+                    });
+                }
+            }
+        }
+        // Only trust word timings when they line up with the line's token count;
+        // otherwise the frontend's estimate is safer.
+        let token_count = text.split_whitespace().count();
+        let words = if !words.is_empty() && words.len() == token_count {
+            Some(words)
+        } else {
+            None
+        };
+        out.push(LyricsLine {
+            t_ms: t,
+            text,
+            alt: None,
+            words,
+        });
+    }
+    out.sort_by_key(|l| l.t_ms);
+    out
+}
+
 fn parse_lrclib_record(v: &serde_json::Value, source: &str) -> Option<(LyricsResult, i64)> {
     let synced_raw = v.get("syncedLyrics").and_then(|x| x.as_str()).unwrap_or("");
     let plain = v
@@ -2713,7 +2781,13 @@ fn parse_lrclib_record(v: &serde_json::Value, source: &str) -> Option<(LyricsRes
         .to_string();
     let instrumental = v.get("instrumental").and_then(|x| x.as_bool()).unwrap_or(false);
     let duration = v.get("duration").and_then(|x| x.as_f64()).unwrap_or(0.0).round() as i64;
-    let synced = parse_lrc(synced_raw);
+    let mut synced = parse_lrc(synced_raw);
+    if let Some(raw) = v.get("lyricsfile").and_then(|x| x.as_str()) {
+        let worded = parse_lyricsfile(raw);
+        if worded.iter().any(|l| l.words.as_ref().map(|w| !w.is_empty()).unwrap_or(false)) {
+            synced = worded;
+        }
+    }
     if synced.is_empty() && plain.is_empty() && !instrumental {
         return None;
     }
@@ -6490,6 +6564,17 @@ mod srs_tests {
         let lines = parse_lrc("[00:01.00]plain line");
         assert!(lines[0].words.is_none());
         assert_eq!(lines[0].text, "plain line");
+    }
+
+    #[test]
+    fn lyricsfile_yaml_reads_word_timings() {
+        let yaml = "lines:\n  - text: Hello world\n    start_ms: 1000\n    words:\n      - text: Hello\n        start_ms: 1000\n      - text: world\n        start_ms: 1400\n";
+        let lines = parse_lyricsfile(yaml);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].text, "Hello world");
+        let words = lines[0].words.as_ref().unwrap();
+        assert_eq!(words[0].t_ms, 1000);
+        assert_eq!(words[1].t_ms, 1400);
     }
 
 

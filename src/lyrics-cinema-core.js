@@ -1038,11 +1038,19 @@ function compRing(words){
 
   function wordTimesForLine(line, nextLine, words) {
     if (!line) return [];
-    if (Array.isArray(line.words) && line.words.length) {
-      return line.words.map((w) => (typeof w === "number" ? w : Number(w.t_ms) || 0));
-    }
     const t0 = Number(line.t_ms) || 0;
     const t1 = nextLine ? Number(nextLine.t_ms) || t0 + 2400 : t0 + 2400;
+    if (Array.isArray(line.words) && line.words.length > 1) {
+      const times = line.words.map((w) => (typeof w === "number" ? w : Number(w.t_ms) || 0));
+      let spread = false;
+      for (let i = 1; i < times.length; i++) {
+        if (times[i] !== times[i - 1]) {
+          spread = true;
+          break;
+        }
+      }
+      if (spread) return times;
+    }
     return wordTimes(words || tokenize(line.text || ""), t0, t1);
   }
 
@@ -1070,11 +1078,16 @@ function compRing(words){
       const predicted = this.anchorPos + (now - this.anchorAt);
       const delta = pos - predicted;
       this.lastDelta = delta;
-      if (!wasPlaying || Math.abs(delta) > 1200 || delta < -1500) {
+      if (!wasPlaying || Math.abs(delta) > 1500) {
         this.anchorPos = pos;
         this.anchorAt = now;
+      } else if (delta > 0) {
+        // Reports are quantised/delayed; correct forward quickly, but never
+        // drag the lyric clock backwards on small noisy samples.
+        this.anchorPos = predicted + Math.min(delta, 600) * 0.6;
+        this.anchorAt = now;
       } else {
-        this.anchorPos = predicted + delta * 0.25;
+        this.anchorPos = predicted + delta * 0.08;
         this.anchorAt = now;
       }
       this.playing = true;

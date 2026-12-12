@@ -312,7 +312,7 @@
       function exitLine(el, theme, W, H, fast) {
         if (!el) return;
         const nodes = [...el.querySelectorAll(".lc-unit")];
-        const dur = Math.round(430 * (fast || 1));
+        const dur = Math.round(280 * (fast || 1));
         nodes.forEach((node, i) => {
           const left = parseFloat(node.style.left) || 0;
           const top = parseFloat(node.style.top) || 0;
@@ -395,13 +395,13 @@
                 { transform: node.style.transform || "none", opacity: node.style.opacity || "1" },
                 { transform: out, opacity: 0 },
               ],
-              { duration: dur, delay: i * 12, easing: "cubic-bezier(.5,0,.85,.4)", fill: "forwards" }
+              { duration: dur, delay: i * 8, easing: "cubic-bezier(.5,0,.85,.4)", fill: "forwards" }
             );
           } catch {
             node.style.opacity = "0";
           }
         });
-        setTimeout(() => el.remove(), dur + nodes.length * 12 + 120);
+        setTimeout(() => el.remove(), dur + nodes.length * 8 + 100);
       }
 
       function applyCamera(W, H) {
@@ -453,8 +453,23 @@
         const line = lyrics.synced[index];
         if (!line) return;
         const next = lyrics.synced[index + 1];
+        const prev = lyrics.synced[index - 1];
         const text = line.text || "";
         const lineStart = Number(line.t_ms) || 0;
+        const gapBefore =
+          index === 0 || !prev || !prev.text || lineStart - Number(prev.t_ms || 0) > 3200;
+        const gapAfter = !next || !next.text || Number(next.t_ms || 0) - lineStart > 4500;
+        let blockStart = index;
+        while (
+          blockStart > 0 &&
+          lyrics.synced[blockStart - 1] &&
+          lyrics.synced[blockStart - 1].text &&
+          Number(lyrics.synced[blockStart].t_ms || 0) -
+            Number(lyrics.synced[blockStart - 1].t_ms || 0) <=
+            3200
+        ) {
+          blockStart--;
+        }
         const W = stage.clientWidth || window.innerWidth;
         const H = stage.clientHeight || window.innerHeight;
         const composed = CoreRef.composeLine(text, {
@@ -488,8 +503,9 @@
                 : null
               : null,
           dur: next ? Math.max(0, (Number(next.t_ms) - lineStart) / 1000) : 3,
-          first: index === 0,
-          last: index === lyrics.synced.length - 1,
+          first: gapBefore && !gapAfter,
+          last: gapAfter && !gapBefore,
+          k: index - blockStart,
           lowPower: s.lowPower,
         });
         const tokens = composed.words || CoreRef.tokenize(text);
@@ -498,6 +514,17 @@
         lastLayout = composed.layout;
         const lineOut = Math.max(0, (next ? Number(next.t_ms) - lineStart : 3000) / 1000);
         const fast = lineOut > 0 && lineOut < 2.4 ? Math.max(0.28, lineOut / 2.4) : 1;
+        const unitLead = Math.min(0.5, 0.7 * fast * 0.55);
+        const repeatLine =
+          !!prev &&
+          String(prev.text || "")
+            .toLowerCase()
+            .replace(/[^\p{L}\p{N} ]/gu, "")
+            .trim() ===
+            String(text || "")
+              .toLowerCase()
+              .replace(/[^\p{L}\p{N} ]/gu, "")
+              .trim();
 
         const oldRecs = units;
         currentSec = line.sec || null;
@@ -529,10 +556,11 @@
           }deg) scale(${from.s})${post}`;
           unitEl.style.transform = start;
           unitEl.style.opacity = "0";
+          if (theme === "wipe") unitEl.style.clipPath = "inset(0 0 100% 0)";
           let at = u.deco ? lineStartAt : Math.min(...u.ids.map((i) => times[i] ?? lineStart));
           const op = u.op == null ? 1 : u.op;
 
-          if (!u.deco && s.carry) {
+          if (!u.deco && s.carry && !repeatLine) {
             const key = u.ids
               .map((i) => tokens[i] || "")
               .join(" ")
@@ -602,6 +630,7 @@
             final,
             op,
             on: false,
+            lead: unitLead,
             key,
             geo: { x: u.x, y: u.y, r: u.r || 0, fs: u.fs },
           });
@@ -685,27 +714,39 @@
         const jumped = Math.abs(pos - lastPos) > 1200;
         lastPos = pos;
         if (lyrics && lyrics.synced && lyrics.synced.length) {
-          const idx = window.LyricsUtil
-            ? window.LyricsUtil.activeIndex(lyrics.synced, pos)
-            : -1;
+          const lead = 0.5;
+          let idx = -1;
+          for (let k = 0; k < lyrics.synced.length; k++) {
+            const L = lyrics.synced[k];
+            const prev = lyrics.synced[k - 1];
+            const gap = k === 0 || !prev || !prev.text || L.t_ms - prev.t_ms > lead * 2500;
+            if (L.t_ms <= pos + (gap ? lead * 1000 : 220)) idx = k;
+            else break;
+          }
+          if (idx < lineIndex && lineIndex >= 0 && !jumped) {
+            const cur = lyrics.synced[lineIndex];
+            if (cur && pos > cur.t_ms - 800) idx = lineIndex;
+          }
           if (idx !== lineIndex) {
-            if (idx >= 0 && (idx > lineIndex || jumped || lineIndex < 0)) buildLine(idx);
-            else if (idx < 0 && (jumped || lineIndex < 0)) clearStage();
+            if (idx >= 0) buildLine(idx);
+            else clearStage();
           }
         }
         for (const u of units) {
-          if (!u.on && pos >= u.at) {
+          if (!u.on && pos + (u.lead || 0) >= u.at) {
             u.on = true;
             u.el.style.transform = u.final;
             u.el.style.opacity = String(u.op);
+            if (lineTheme === "wipe") u.el.style.clipPath = "inset(0 0 0 0)";
             u.el.classList.add("is-in");
           }
         }
         let hot = null;
         for (const w of wordSpans) {
           const at = s.wordSync ? w.at : lineStartAt;
+          const visible = pos + 0.12 >= at;
           const on = pos >= at;
-          w.el.classList.toggle("is-on", on);
+          w.el.classList.toggle("is-on", visible);
           if (on) hot = w.el;
         }
         for (const w of wordSpans) w.el.classList.toggle("is-hot", s.wordSync && w.el === hot);
@@ -870,6 +911,21 @@
           },
           state() {
             return { track, trackKey, lines: lyrics && lyrics.synced ? lyrics.synced.length : 0, units: units.length };
+          },
+          inspect() {
+            return {
+              lineIndex,
+              pos: clock.position(performance.now()),
+              lineStartAt,
+              text: lineEl ? lineEl.innerText : "",
+              words: wordSpans.map((w) => ({
+                word: w.word,
+                at: w.at,
+                on: w.el.classList.contains("is-on"),
+                hot: w.el.classList.contains("is-hot"),
+              })),
+              next: lyrics && lyrics.synced ? lyrics.synced.slice(Math.max(0, lineIndex), lineIndex + 3).map((l) => ({ t: l.t_ms, text: l.text })) : [],
+            };
           },
         };
       }
@@ -1064,7 +1120,7 @@
       root.style.setProperty("--lc-clock-size", String((Number(s.clockSize) || 100) / 100));
       startAudio();
       if (s.clock24 !== undefined) clockEl.textContent = clockText(s.clock24);
-      mediaTimer = setInterval(pollMedia, 1000);
+      mediaTimer = setInterval(pollMedia, 500);
       ctx.addTimer(container, () => clearInterval(mediaTimer));
       pollMedia();
       lastFrame = performance.now();
