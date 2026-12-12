@@ -59,6 +59,7 @@ Plain-browser UI prototyping (native calls unavailable): `npm run dev:frontend` 
 | Doc | Contents |
 |---|---|
 | **[docs/STATUS.md](docs/STATUS.md)** | Canonical feature inventory, recent PRs, known gaps, Phase 3 backlog |
+| **[docs/PARITY.md](docs/PARITY.md)** | Wallpaper reimplementation tracker: weighted percentages per functionality |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Process/window model, data flows, persistence, security, extension points |
 | [docs/BACKEND.md](docs/BACKEND.md) | All 120 Tauri commands, state schema, caches, background services, build |
 | [docs/FRONTEND.md](docs/FRONTEND.md) | Boot sequence, state shape, 15 tile types, settings, theming, shortcuts, network |

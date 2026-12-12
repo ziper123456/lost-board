@@ -99,6 +99,7 @@
   the previous line never overlaps the current one.
 - ⏳ **Remaining polish:** true stream/vertical camera choreography (options exist but currently
   approximate), autosync, and consolidating the spectrum tap with captions.
+  See [`PARITY.md`](PARITY.md) for the full weighted tracker and remaining gaps.
 
 ### Learning, media, audio
 
