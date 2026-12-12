@@ -191,6 +191,7 @@
       let wordSpans = [];
       let lastHot = null;
       let currentSec = null;
+      let lastLayout = "";
       const audio = { low: 0, mid: 0, high: 0, rms: 0, avg: 0, lastKick: 0 };
       let unlistenSpectrum = null;
       let animation = 0;
@@ -310,7 +311,7 @@
       function exitLine(el, theme, W, H, fast) {
         if (!el) return;
         const nodes = [...el.querySelectorAll(".lc-unit")];
-        const dur = Math.round(560 * (fast || 1));
+        const dur = Math.round(430 * (fast || 1));
         nodes.forEach((node, i) => {
           const left = parseFloat(node.style.left) || 0;
           const top = parseFloat(node.style.top) || 0;
@@ -393,13 +394,13 @@
                 { transform: node.style.transform || "none", opacity: node.style.opacity || "1" },
                 { transform: out, opacity: 0 },
               ],
-              { duration: dur, delay: i * 18, easing: "cubic-bezier(.5,0,.85,.4)", fill: "forwards" }
+              { duration: dur, delay: i * 12, easing: "cubic-bezier(.5,0,.85,.4)", fill: "forwards" }
             );
           } catch {
             node.style.opacity = "0";
           }
         });
-        setTimeout(() => el.remove(), dur + nodes.length * 18 + 180);
+        setTimeout(() => el.remove(), dur + nodes.length * 12 + 120);
       }
 
       function applyCamera(W, H) {
@@ -407,12 +408,7 @@
         root.classList.toggle("lc-drift", s.camera === "drift" && !reduced);
         currentSec = currentSec || null;
         if (!units.length) return;
-        const cam =
-          s.camera === "auto"
-            ? currentSec && currentSec.type === "verse"
-              ? "subtle"
-              : "follow"
-            : s.camera;
+        const cam = s.camera === "auto" ? "subtle" : s.camera;
         const boxes = units
           .filter((u) => u.on || true)
           .map((u) => {
@@ -478,6 +474,8 @@
           repetition: line.rep || 0,
           chorus: !!line.chorus,
           sec: s.choreo === false ? null : line.sec || null,
+          region: s.choreo !== false,
+          prevLayout: lastLayout,
           fontBias:
             s.mood === false
               ? null
@@ -496,6 +494,7 @@
         const tokens = composed.words || CoreRef.tokenize(text);
         const times = CoreRef.wordTimesForLine(line, next, tokens).map((t) => t + totalOffset());
         const theme = composed.theme || "fade";
+        lastLayout = composed.layout;
         const lineOut = Math.max(0, (next ? Number(next.t_ms) - lineStart : 3000) / 1000);
         const fast = lineOut > 0 && lineOut < 2.4 ? Math.max(0.28, lineOut / 2.4) : 1;
 
@@ -814,6 +813,7 @@
         if (changed) {
           trackKey = key;
           track = next;
+          lastLayout = "";
           setAccent();
           setBackground();
           refreshOffsetUI();

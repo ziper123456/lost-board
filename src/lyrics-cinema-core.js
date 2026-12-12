@@ -900,12 +900,22 @@ function compRing(words){
     return fin.filter((L) => !durationMs || L.t_ms < durationMs + 15000);
   }
 
+  const SCENE_REGIONS = {
+    verse: (num) => (num % 2 ? { x: 0.04, y: 0.06, w: 0.64, h: 0.88 } : { x: 0.32, y: 0.06, w: 0.64, h: 0.88 }),
+    pre: () => ({ x: 0.14, y: 0.1, w: 0.72, h: 0.8 }),
+    chorus: () => ({ x: 0, y: 0, w: 1, h: 1 }),
+    bridge: () => ({ x: 0.27, y: 0.2, w: 0.46, h: 0.6 }),
+  };
+
   function composeLine(text, opts) {
     const o = opts || {};
     const words = tokenize(text);
     if (!words.length) return { layout: "", units: [], words: [] };
-    W = Number(o.W) || 1920;
-    H = Number(o.H) || 1080;
+    const baseW = Number(o.W) || 1920;
+    const baseH = Number(o.H) || 1080;
+    const region = o.sec && o.region !== false && SCENE_REGIONS[o.sec.type] ? SCENE_REGIONS[o.sec.type](o.sec.num || 1) : { x: 0, y: 0, w: 1, h: 1 };
+    W = baseW * region.w;
+    H = baseH * region.h;
     measureImpl = o.measure || null;
     FONT_BIAS = o.fontBias || null;
     const base = {
@@ -924,7 +934,15 @@ function compRing(words){
     composed.units = declutter(composed.units, words);
     FONT_BIAS = null;
     const theme = pickTransition(text, o.theme || "mixed", base.rep, o.lastTheme, o.lowPower, o.sec);
-    return { layout: composed.layout, units: composed.units, theme, words };
+    if (region.x || region.y) {
+      const ox = baseW * region.x;
+      const oy = baseH * region.y;
+      for (const u of composed.units) {
+        u.x += ox;
+        u.y += oy;
+      }
+    }
+    return { layout: composed.layout, units: composed.units, theme, words, region };
   }
 
   function transitionIn(theme, u, i, w, h) {
