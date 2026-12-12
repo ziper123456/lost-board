@@ -1385,6 +1385,38 @@ function compRing(words){
     return wordTimes(words || tokenize(line.text || ""), t0, t1);
   }
 
+  // Estimate a lyric sync offset from vocal onsets. Returns null when there are
+  // too few samples or the spread is too wide to trust.
+  function estimateAutoSync(onsets, lines, posSec, manualOffsetSec) {
+    if (!Array.isArray(onsets) || !onsets.length || !Array.isArray(lines)) return null;
+    const ds = [];
+    const p = Number(posSec) || 0;
+    for (let i = 0; i < lines.length; i++) {
+      const L = lines[i];
+      if (!L || !L.text) continue;
+      const t = (Number(L.t_ms) || 0) / 1000;
+      if (t + 2.2 > p) break;
+      let best = null;
+      for (const o of onsets) {
+        const d = t - (Number(o.t) || 0);
+        if (d < -1.2 || d > 1.2) continue;
+        if (!best || (Number(o.s) || 0) > best.s) best = { d, s: Number(o.s) || 0 };
+      }
+      if (best) {
+        ds.push(best.d);
+        const prev = lines[i - 1];
+        if (i && prev && t - (Number(prev.t_ms) || 0) / 1000 > 2) ds.push(best.d);
+      }
+    }
+    if (ds.length < 8) return null;
+    ds.sort((a, b) => a - b);
+    const med = ds[ds.length >> 1];
+    const dev = ds.map((x) => Math.abs(x - med)).sort((a, b) => a - b);
+    const mad = dev[dev.length >> 1];
+    if (mad > 0.32) return null;
+    return Math.max(-0.6, Math.min(0.6, med + 0.12 - (Number(manualOffsetSec) || 0)));
+  }
+
   class LyricsClock {
     constructor() {
       this.reset(0, false, 0);
@@ -1450,6 +1482,7 @@ function compRing(words){
     measure: fallbackMeasure,
     wordTimes,
     wordTimesForLine,
+    estimateAutoSync,
     activeWordIndex,
     LyricsClock,
     hashStr,

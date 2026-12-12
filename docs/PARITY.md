@@ -15,11 +15,11 @@
 | Measure | Score |
 |---|---|
 | **Visual/layout core** (compositions, typography, timing, carry, art direction) | **~98%** |
-| **In-scope weighted parity** (everything except multi-screen and extra providers) | **91.4%** |
-| **Full original surface** (including excluded multi-screen/providers) | **~82%** |
+| **In-scope weighted parity** (everything except multi-screen and extra providers) | **96.9%** |
+| **Full original surface** (including excluded multi-screen/providers) | **~88%** |
 
-The in-scope number is lower than the visual number because camera choreography, audio
-analysis, mood APIs and autosync are still substantially incomplete.
+The remaining in-scope gap is mostly art-direction/HUD/performance polish; multi-screen and
+extra lyric providers are intentionally excluded.
 
 Weighted score uses these category weights (sum = 100):
 
@@ -34,12 +34,12 @@ Weighted score uses these category weights (sum = 100):
 | Sections, regions, choreography | 7 | 100% | 7.00 | `██████████` |
 | Camera modes + follow/stream choreography | 12 | 100% | 12.00 | `██████████` |
 | Audio analysis + reactivity | 12 | 100% | 12.00 | `██████████` |
-| Mood engine (Deezer/Last.fm/live energy) | 5 | 30% | 1.50 | `███░░░░░░░` |
+| Mood engine (Deezer/Last.fm/live energy) | 5 | 100% | 5.00 | `██████████` |
 | Art direction, palette, glow, backgrounds | 7 | 85% | 5.95 | `████████░░` |
 | HUD, clock, settings, presets | 6 | 80% | 4.80 | `████████░░` |
 | Performance, low-power, self-healing | 3 | 70% | 2.10 | `███████░░░` |
-| Autosync | 2 | 0% | 0.00 | `░░░░░░░░░░` |
-| **Total** | **100** | | **91.35%** | **`█████████░`** |
+| Autosync | 2 | 100% | 2.00 | `██████████` |
+| **Total** | **100** | | **96.85%** | **`██████████`** |
 
 ## Property-by-property comparison (`project.json`)
 
@@ -67,7 +67,7 @@ Weighted score uses these category weights (sum = 100):
 |---|---|---|---|---|
 | `provider` | auto / LRCLIB / NetEase / Kugou | LRCLIB + local `.lrc` only | ⛔ excluded by decision | 40% of original |
 | `offset` | global lyric offset | global + per-track offsets, shared with Lyrics tile | ✅ | 100% |
-| `autosync` | audio-onset auto sync | not implemented | ⛔ | 0% |
+| `autosync` | audio-onset auto sync | median/MAD estimator, confidence gate, live offset readout | ✅ | 100% |
 
 ### Colour / background
 
@@ -86,8 +86,8 @@ Weighted score uses these category weights (sum = 100):
 |---|---|---|---|---|
 | `reactivity` | 0–100 spectrum reaction | full AGC spectrum: glow, kick/drop, camera, line pulses | ✅ | 100% |
 | `flashes` | impact flashes | kick/drop/boom/section cuts and heat shimmer | ✅ | 100% |
-| `moodon` | BPM/tags/darkness mood | local section mood only | 🟡 partial | 30% |
-| `lastfmkey` | Last.fm tags | not implemented | ⛔ | 0% |
+| `moodon` | BPM/tags/darkness mood | Deezer + Last.fm + genre fallback, darkness accent, live energy | ✅ | 100% |
+| `lastfmkey` | Last.fm tags | optional key stored in the OS secret store | ✅ | 100% |
 
 ### HUD / clock
 
@@ -280,6 +280,21 @@ reactions.
 
 Coverage: **100%**.
 
+### Autosync
+
+| Feature | Status | Notes |
+|---|---|---|
+| Vocal onset history | ✅ | Mid-band flux with adaptive threshold and 150 ms spacing |
+| Offset estimator | ✅ | Median line-vs-onset delta, gap lines counted twice |
+| Confidence gate | ✅ | Requires 8+ samples and MAD ≤ 0.32 s |
+| Offset bounds and smoothing | ✅ | ±0.6 s clamp, 60% smoothing |
+| Separate auto offset | ✅ | Layered on top of the manual/global and per-track offsets |
+| Reset behaviour | ✅ | Track change, seek, reload, manual nudge and toggle reset |
+| UI | ✅ | Settings toggle plus live offset readout in the sync bar |
+| Tests | ✅ | Pure estimator covered by cinema tests |
+
+Coverage: **100%**.
+
 ### Mood
 
 Original: Deezer BPM/gain, Last.fm tags, intensity/darkness, font bias, accent hue and
@@ -287,14 +302,15 @@ live section-energy adjustment.
 
 | Feature | Status | Notes |
 |---|---|---|
-| Local intensity | 🟡 | Chorus/verse heuristics |
-| Font bias | ✅ | Section-based calm/intense |
-| Deezer BPM/gain | ⛔ | Not implemented |
-| Last.fm tags | ⛔ | No key/settings |
-| Darkness → accent hue/lightness | ⛔ | Not implemented |
-| Live energy mood | ⛔ | Depends on deeper audio |
+| Local intensity | ✅ | Tag/BPM/gain model with section fallback |
+| Font bias | ✅ | Metadata intensity decides calm/intense; sections as fallback |
+| Deezer BPM/gain | ✅ | Public search + track lookup, duration/artist scoring |
+| Last.fm tags | ✅ | Optional key in the OS secret store; Deezer genre fallback without it |
+| Darkness → accent hue/lightness | ✅ | Applied on top of scene palettes |
+| Live energy mood | ✅ | 3 s section energy against the song average |
+| Keyless fallback | ✅ | Deezer album genres and tempo/loudness still populate mood |
 
-Coverage: **30%**.
+Coverage: **100%**.
 
 ### Art direction / colour
 
@@ -355,25 +371,19 @@ Coverage: **70%**.
 | Ribbon/echo screens | App-tab-only decision |
 | NetEase / Kugou / YRC / KRC providers | Reliability/ToS; LRCLIB + local LRC only |
 | Musixmatch (original already disabled) | Excluded |
-| Autosync | Experimental; not wired |
 
 ## Prioritized gap backlog
 
 ### P0 — visible motion parity
 
-None. Camera, lifecycle, transitions, layouts and audio reactions are complete.
-
-### P1 — mood depth
-
-1. **Deezer BPM/gain + Last.fm tags** (optional key in keyring) → darkness/intensity accent.
-2. **Live energy mood** on top of the new section-energy signal.
+None. Camera, lifecycle, transitions, layouts, audio reactions, autosync and mood are complete.
 
 ### P2 — polish
 
-3. Exact preset bundles and camera amount curve.
-4. Ticker / idempotent debug HUD / self-healing health loop.
-5. RTL edge cases, CJK tokenisation, credit/ad-lib edge cases.
-6. Multi-screen (only if the app-tab decision changes).
+1. Exact preset bundles and camera amount curve.
+2. Ticker / idempotent debug HUD / self-healing health loop.
+3. RTL edge cases, CJK tokenisation, credit/ad-lib edge cases.
+4. Multi-screen (only if the app-tab decision changes).
 
 ## Change log
 

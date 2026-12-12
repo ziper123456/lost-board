@@ -566,6 +566,22 @@ async openFolder(path) {
     if (window.__TAURI__) return invoke("lyrics_get", { title, artist, album, durationMs });
     return null;
   },
+  async moodLookup(title, artist, durationMs) {
+    if (window.__TAURI__) return invoke("mood_lookup", { title, artist, durationMs });
+    return null;
+  },
+  async setLastfmKey(key) {
+    if (window.__TAURI__) return invoke("set_lastfm_key", { key });
+    return null;
+  },
+  async lastfmKeyStatus() {
+    if (window.__TAURI__) return invoke("lastfm_key_status");
+    return false;
+  },
+  async clearLastfmKey() {
+    if (window.__TAURI__) return invoke("clear_lastfm_key");
+    return null;
+  },
   async lyricsImportLocal(title, artist, album, durationMs) {
     if (window.__TAURI__) return invoke("lyrics_import_local", { title, artist, album, durationMs });
     return null;
@@ -9326,6 +9342,42 @@ function renderCinemaSettings() {
   });
   camAmount.addEventListener("change", refresh);
 
+  const moodRow = document.createElement("div");
+  moodRow.className = "item-row";
+  moodRow.innerHTML = `
+    <label>Last.fm key <input id="lc-lfmkey" type="password" placeholder="API key (optional, stored in the OS secret store)" /></label>
+    <button class="btn ghost" id="lc-lfm-save">Save</button>
+    <button class="btn ghost" id="lc-lfm-clear">Clear</button>
+    <span class="muted" id="lc-lfm-status">Last.fm not configured</span>
+    <span class="muted">Deezer tempo/loudness needs no key.</span>`;
+  panel.appendChild(moodRow);
+  const lfmStatus = moodRow.querySelector("#lc-lfm-status");
+  const lfmRefresh = async () => {
+    try {
+      const has = await native.lastfmKeyStatus();
+      lfmStatus.textContent = has ? "Last.fm connected" : "Last.fm not configured";
+    } catch {
+      lfmStatus.textContent = "Last.fm not configured";
+    }
+  };
+  void lfmRefresh();
+  moodRow.querySelector("#lc-lfm-save").addEventListener("click", async () => {
+    const input = moodRow.querySelector("#lc-lfmkey");
+    const key = String(input.value || "").trim();
+    if (!key) return;
+    try {
+      await native.setLastfmKey(key);
+      input.value = "";
+      void lfmRefresh();
+    } catch {}
+  });
+  moodRow.querySelector("#lc-lfm-clear").addEventListener("click", async () => {
+    try {
+      await native.clearLastfmKey();
+      void lfmRefresh();
+    } catch {}
+  });
+
   const style = document.createElement("div");
   style.className = "item-row";
   style.innerHTML = `
@@ -9447,6 +9499,7 @@ function renderCinemaSettings() {
   sync.className = "item-row";
   sync.innerHTML = `
     <label>Global offset <input id="lc-offset" type="range" min="-2000" max="2000" step="50" value="${s.offsetMs}" /> <span class="muted" id="lc-offset-val">${s.offsetMs > 0 ? "+" : ""}${s.offsetMs} ms</span></label>
+    <label><input id="lc-autosync" type="checkbox" class="switch" ${s.autosync ? "checked" : ""} /> Auto-sync from audio</label>
     <label>Player
       <select id="lc-session"><option value="">Automatic (active player)</option></select>
     </label>
@@ -9490,6 +9543,7 @@ function renderCinemaSettings() {
   bind("#lc-lowpower", "lowPower", "checked");
   bind("#lc-accent", "accent");
   bind("#lc-offset", "offsetMs", "number");
+  bind("#lc-autosync", "autosync", "checked");
 
   const intensity = panel.querySelector("#lc-intensity");
   const intensityVal = panel.querySelector("#lc-intensity-val");

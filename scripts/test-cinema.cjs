@@ -120,6 +120,25 @@ const heroUnit = forced.units[0];
 const ent = Core.transitionIn("zoom", heroUnit, 0, 1600, 900);
 assert.ok(ent.s > 1);
 
+// autosync: median offset with confidence gate
+const syncLines = Array.from({ length: 10 }, (_, i) => ({ t_ms: i * 5000 + 5000, text: "line " + i }));
+const syncOnsets = syncLines.map((l) => ({ t: l.t_ms / 1000 - 0.1, s: 1 }));
+const syncOffset = Core.estimateAutoSync(syncOnsets, syncLines, 60, 0);
+assert.ok(Math.abs(syncOffset - 0.22) < 1e-6, `sync ${syncOffset}`);
+assert.strictEqual(
+  Core.estimateAutoSync([{ t: 10, s: 1 }], syncLines, 60, 0),
+  null
+);
+assert.strictEqual(
+  Core.estimateAutoSync(
+    syncLines.map((l, i) => ({ t: l.t_ms / 1000 + (i % 5 - 2) * 0.5, s: 1 })),
+    syncLines,
+    60,
+    0
+  ),
+  null
+);
+
 // clock: interpolation, pause freeze, seek snap, offset
 const clock = new Core.LyricsClock();
 clock.reset(1000, true, 0, 200000);

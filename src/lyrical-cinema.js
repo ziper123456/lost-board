@@ -150,6 +150,7 @@
           </div>
           <div class="lc-sync" role="group" aria-label="Lyrics sync">
             <span class="lc-offset">0 ms</span>
+            <span class="lc-auto" title="Auto-sync offset"></span>
             <button data-lc="earlier" title="Lyrics earlier">−100 ms</button>
             <button data-lc="later" title="Lyrics later">+100 ms</button>
             <button data-lc="reset" title="Reset this track offset">Reset</button>
@@ -180,6 +181,7 @@
       const clockEl = root.querySelector(".lc-clock");
       const idleClockEl = root.querySelector(".lc-idle-clock");
       const offsetEl = root.querySelector(".lc-offset");
+      const autoEl = root.querySelector(".lc-auto");
       const sourceEl = root.querySelector(".lc-source");
       const degradedEl = root.querySelector(".lc-degraded");
 
@@ -258,6 +260,14 @@
         evDrop: 0,
         pk: { l: 0.001, m: 0.001, h: 0.001, t: 0.001 },
       };
+      let autoOffsetSec = 0;
+      let syncOnsets = [];
+      let syncPrevMid = 0;
+      let syncAvg = 0;
+      let syncLast = -9;
+      let syncCalcAt = 0;
+      const mood = { intensity: 0.5, dark: 0.5, bpm: 0, gain: null, tags: [], src: "", now: 0.5 };
+      let moodToken = 0;
       let unlistenSpectrum = null;
       let animation = 0;
       let lastArt = "";
@@ -284,13 +294,141 @@
       }
 
       function totalOffset() {
-        return (Number(s.offsetMs) || 0) + (track ? offsetFor(track) : 0);
+        return (
+          (Number(s.offsetMs) || 0) +
+          (track ? offsetFor(track) : 0) +
+          (s.autosync ? autoOffsetSec * 1000 : 0)
+        );
+      }
+
+      function resetAutoSync() {
+        autoOffsetSec = 0;
+        syncOnsets = [];
+        syncPrevMid = 0;
+        syncAvg = 0;
+        syncLast = -9;
+        syncCalcAt = 0;
+        clock.offsetMs = totalOffset();
+        if (autoEl) autoEl.textContent = "";
       }
 
       function refreshOffsetUI() {
         const off = track ? offsetFor(track) : 0;
         offsetEl.textContent = `${off > 0 ? "+" : ""}${off} ms`;
+        if (autoEl) {
+          autoEl.textContent =
+            s.autosync && Math.abs(autoOffsetSec) >= 0.01
+              ? `auto ${autoOffsetSec > 0 ? "+" : ""}${autoOffsetSec.toFixed(2)}s`
+              : "";
+        }
         clock.offsetMs = totalOffset();
+      }
+
+      const TAGW = {
+        aggressive: [0.9, 0.7], angry: [0.85, 0.75], hardcore: [0.9, 0.6], metal: [0.85, 0.6],
+        "heavy metal": [0.9, 0.6], dubstep: [0.9, 0.5], trap: [0.75, 0.55], drill: [0.8, 0.7],
+        hype: [0.85, 0.35], energetic: [0.85, 0.3], workout: [0.85, 0.35], party: [0.8, 0.15],
+        edm: [0.8, 0.3], "drum and bass": [0.85, 0.45], dnb: [0.85, 0.45], punk: [0.85, 0.5],
+        rap: [0.7, 0.5], "hip-hop": [0.65, 0.45], "hip hop": [0.65, 0.45], rock: [0.65, 0.45],
+        dance: [0.75, 0.2], electronic: [0.6, 0.4], pop: [0.55, 0.25], upbeat: [0.75, 0.15],
+        happy: [0.6, 0.1], "feel good": [0.6, 0.1], uplifting: [0.6, 0.1], summer: [0.6, 0.1],
+        fun: [0.65, 0.1], cheerful: [0.6, 0.05], chill: [0.25, 0.4], chillout: [0.25, 0.4],
+        ambient: [0.15, 0.5], acoustic: [0.25, 0.35], mellow: [0.25, 0.4], "lo-fi": [0.25, 0.45],
+        lofi: [0.25, 0.45], ballad: [0.2, 0.5], sleep: [0.1, 0.45], relax: [0.15, 0.35],
+        relaxing: [0.15, 0.35], soft: [0.2, 0.35], piano: [0.2, 0.45], slow: [0.2, 0.5],
+        folk: [0.3, 0.4], jazz: [0.35, 0.4], soul: [0.4, 0.4], "r&b": [0.4, 0.4], rnb: [0.4, 0.4],
+        sad: [0.25, 0.9], melancholic: [0.25, 0.85], melancholy: [0.25, 0.85], dark: [0.55, 0.9],
+        depressing: [0.2, 0.95], emo: [0.6, 0.8], heartbreak: [0.3, 0.85], gothic: [0.5, 0.9],
+        atmospheric: [0.3, 0.6], love: [0.4, 0.3], romantic: [0.3, 0.3],
+      };
+
+      function moodFromInfo(info) {
+        const m = { intensity: 0.5, dark: 0.5, bpm: 0, gain: null, tags: [], src: "", now: 0.5 };
+        if (!info) return m;
+        m.bpm = Number(info.bpm) || 0;
+        m.gain = typeof info.gain === "number" ? info.gain : null;
+        m.tags = Array.isArray(info.tags) ? info.tags : [];
+        m.src = Array.isArray(info.source) ? info.source.filter(Boolean).join("+") : "";
+        let iw = 0;
+        let iv = 0;
+        let dw = 0;
+        let dv = 0;
+        for (const t of m.tags) {
+          const name = String(t.name || "").toLowerCase();
+          let k = TAGW[name];
+          if (!k) {
+            const hit = Object.entries(TAGW).find(([n]) => name.includes(n));
+            k = hit && hit[1];
+          }
+          if (!k) continue;
+          const w = Math.max(1, Number(t.count) || 1);
+          iv += k[0] * w;
+          iw += w;
+          dv += k[1] * w;
+          dw += w;
+        }
+        const parts = [];
+        if (iw) parts.push([iv / iw, 2]);
+        if (m.bpm) {
+          let b = m.bpm;
+          if (b < 75 && iw && iv / iw > 0.6) b *= 2;
+          parts.push([Math.max(0, Math.min(1, (b - 70) / 100)), 1]);
+        }
+        if (m.gain != null) parts.push([Math.max(0, Math.min(1, (m.gain + 14) / 10)), 0.6]);
+        if (parts.length) {
+          const tw = parts.reduce((a, p) => a + p[1], 0);
+          m.intensity = parts.reduce((a, p) => a + p[0] * p[1], 0) / tw;
+        }
+        if (dw) m.dark = dv / dw;
+        m.intensity = Math.max(0, Math.min(1, m.intensity));
+        m.dark = Math.max(0, Math.min(1, m.dark));
+        return m;
+      }
+
+      function moodHsl(h, sat, l) {
+        if (s.mood === false) return [h, sat, l];
+        const d = (Number(mood.dark) || 0.5) - 0.5;
+        let nh = h;
+        let ns = sat;
+        let nl = l;
+        if (sat > 12) {
+          const toward = d > 0 ? 225 : 35;
+          const dh = ((toward - h + 540) % 360) - 180;
+          nh = (h + dh * Math.abs(d) * 0.5 + 360) % 360;
+          ns = Math.max(sat, sat > 12 ? 60 : sat);
+        }
+        nl = Math.max(42, Math.min(74, l - d * 18));
+        return [nh, ns, nl];
+      }
+
+      async function fetchMood(t) {
+        if (!t || !t.title || s.mood === false || !ctx.native.moodLookup) return;
+        const my = ++moodToken;
+        try {
+          const info = await ctx.native.moodLookup(t.title, t.artist || "", t.duration_ms || 0);
+          if (my !== moodToken || die() || track !== t) return;
+          const next = moodFromInfo(info);
+          mood.intensity = next.intensity;
+          mood.dark = next.dark;
+          mood.bpm = next.bpm;
+          mood.gain = next.gain;
+          mood.tags = next.tags;
+          mood.src = next.src;
+          setAccent();
+        } catch {}
+      }
+
+      function updateMoodNow() {
+        const base = Number(mood.intensity) || 0.5;
+        const live = Math.max(0, Math.min(1, base + (audio.secE - 0.5) * 0.8));
+        mood.now = mood.now * 0.97 + live * 0.03;
+      }
+
+      function fontBiasNow(line) {
+        if (s.mood === false) return null;
+        if (mood.src) return mood.intensity < 0.38 ? "calm" : mood.intensity > 0.62 ? "intense" : null;
+        if (!line || !line.sec) return null;
+        return line.sec.type === "chorus" ? "intense" : line.sec.type === "verse" ? "calm" : null;
       }
 
       function sectionAccentColor(sec) {
@@ -307,7 +445,8 @@
           40,
           Math.min(78, hsl.l * 100 * (sec.type === "chorus" ? 1.04 : sec.type === "bridge" ? 0.9 : 1))
         );
-        const out = window.Colors.hslToRgb(nh / 360, sat / 100, light / 100);
+        const [mh, ms, ml] = moodHsl(nh, sat, light);
+        const out = window.Colors.hslToRgb(mh / 360, ms / 100, ml / 100);
         return window.Colors.rgbToHex(out.r, out.g, out.b);
       }
 
@@ -318,7 +457,13 @@
         if (!secColor && window.Colors && /^#[0-9a-f]{6}$/i.test(raw)) {
           const rgb = window.Colors.hexToRgb(raw);
           const hsl = window.Colors.rgbToHsl(rgb.r, rgb.g, rgb.b);
-          safe = hsl.s < 0.22 ? s.accent : window.Colors.clampLightness(raw, 0.58, 0.82);
+          if (mood.src && s.mood !== false) {
+            const [mh, ms, ml] = moodHsl(hsl.h * 360, hsl.s * 100, hsl.l * 100);
+            const out = window.Colors.hslToRgb(mh / 360, ms / 100, ml / 100);
+            safe = window.Colors.rgbToHex(out.r, out.g, out.b);
+          } else {
+            safe = hsl.s < 0.22 ? s.accent : window.Colors.clampLightness(raw, 0.58, 0.82);
+          }
         }
         root.style.setProperty("--lc-accent", safe);
         root.style.setProperty("--lc-accent-2", (track && track.secondary) || safe);
@@ -1323,6 +1468,8 @@
             (0.45 +
               (s.mood === false
                 ? 0.5
+                : mood.src
+                ? mood.intensity
                 : line.sec
                 ? { chorus: 0.85, pre: 0.65, verse: 0.4, bridge: 0.3 }[line.sec.type] || 0.5
                 : 0.5) *
@@ -1333,16 +1480,7 @@
           sec: line.sec || null,
           region: s.choreo !== false,
           prevLayout: lastLayout,
-          fontBias:
-            s.mood === false
-              ? null
-              : line.sec
-              ? line.sec.type === "chorus"
-                ? "intense"
-                : line.sec.type === "verse"
-                ? "calm"
-                : null
-              : null,
+          fontBias: fontBiasNow(line),
           dur: next ? Math.max(0, (Number(next.t_ms) - lineStart) / 1000) : 3,
           first: gapBefore && !gapAfter,
           last: gapAfter && !gapBefore,
@@ -1709,6 +1847,7 @@
         const jumpedForward = pos - lastPos > 2500;
         const jumpedBack = pos - lastPos < -4000;
         const jumped = jumpedForward || jumpedBack;
+        if (jumped) resetAutoSync();
         lastPos = pos;
         if (lyrics && lyrics.synced && lyrics.synced.length) {
           const lead = 0.5;
@@ -1817,6 +1956,7 @@
         }
         const my = ++lyricsToken;
         lyrics = null;
+        resetAutoSync();
         clearStage();
         try {
           const res = await ctx.native.lyricsGet(tk.title, tk.artist, tk.album, tk.duration_ms || 0);
@@ -1893,6 +2033,15 @@
           currentSec = null;
           lastPos = 0;
           CoreRef.resetStream?.();
+          resetAutoSync();
+          mood.intensity = 0.5;
+          mood.dark = 0.5;
+          mood.bpm = 0;
+          mood.gain = null;
+          mood.tags = [];
+          mood.src = "";
+          mood.now = 0.5;
+          void fetchMood(next);
           setAccent();
           setBackground();
           refreshOffsetUI();
@@ -1962,6 +2111,8 @@
               secE: audio.secE,
               kick: audio.evKick,
               drop: audio.evDrop,
+              autoOffset: autoOffsetSec,
+              onsets: syncOnsets.length,
             };
           },
           canvasState() {
@@ -1980,6 +2131,24 @@
           },
           buildLine(i) {
             buildLine(Number(i) || 0);
+          },
+          moodState() {
+            return {
+              intensity: mood.intensity,
+              dark: mood.dark,
+              bpm: mood.bpm,
+              gain: mood.gain,
+              now: mood.now,
+              src: mood.src,
+              tags: mood.tags.length,
+            };
+          },
+          refreshMood() {
+            void fetchMood(track);
+          },
+          setAutosync(on) {
+            s.autosync = !!on;
+            resetAutoSync();
           },
           feedSpectrum(bands) {
             onSpectrum({ bands, rms: 0.2 });
@@ -2107,6 +2276,7 @@
           return;
         }
         const R = Math.max(0, Math.min(1, (Number(s.reactivity) || 0) / 100));
+        updateMoodNow();
         if (!R || !track || !track.playing) {
           glow.style.opacity = "0";
           bg.style.opacity = "";
@@ -2207,6 +2377,32 @@
           audio.secE = Math.max(0, Math.min(1, 0.5 + (audio.e3 - audio.eSong) * 2.2));
         }
         root.style.setProperty("--lc-bass", String(low));
+        if (s.autosync && track && track.playing && lyrics && lyrics.synced && lyrics.synced.length) {
+          let m = 0;
+          for (let k = 8; k < 40; k++) m += a[k];
+          const f = Math.max(0, m - syncPrevMid);
+          syncPrevMid = m;
+          syncAvg = syncAvg ? syncAvg * 0.97 + f * 0.03 : f;
+          const rawSec = (clock.position(now) - clock.offsetMs) / 1000;
+          if (f > syncAvg * 2.2 && f > 0.02 && rawSec - syncLast > 0.15) {
+            syncOnsets.push({ t: rawSec, s: Math.min(4, f / Math.max(syncAvg, 1e-3)) });
+            syncLast = rawSec;
+            if (syncOnsets.length > 800) syncOnsets.shift();
+          }
+          if (now - syncCalcAt > 1000) {
+            syncCalcAt = now;
+            const manualSec =
+              ((Number(s.offsetMs) || 0) + (track ? offsetFor(track) : 0)) / 1000;
+            const target = CoreRef.estimateAutoSync
+              ? CoreRef.estimateAutoSync(syncOnsets, lyrics.synced, rawSec, manualSec)
+              : null;
+            if (target != null && Math.abs(target - autoOffsetSec) > 0.06) {
+              autoOffsetSec += (target - autoOffsetSec) * 0.6;
+              clock.offsetMs = totalOffset();
+              refreshOffsetUI();
+            }
+          }
+        }
         runAudioEvents(now);
       }
 
@@ -2255,6 +2451,7 @@
         if (!ctx.state.lyricsOffsets || typeof ctx.state.lyricsOffsets !== "object") ctx.state.lyricsOffsets = {};
         const next = Math.max(-5000, Math.min(5000, (Number(ctx.state.lyricsOffsets[key]) || 0) + delta));
         ctx.state.lyricsOffsets[key] = next;
+        resetAutoSync();
         refreshOffsetUI();
         ctx.saveState();
         lineIndex = -2;
@@ -2270,6 +2467,7 @@
           if (track) {
             const key = window.LyricsUtil.trackKey(track);
             delete ctx.state.lyricsOffsets?.[key];
+            resetAutoSync();
             refreshOffsetUI();
             ctx.saveState();
             lineIndex = -2;

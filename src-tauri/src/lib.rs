@@ -1176,6 +1176,7 @@ async fn save_meme_captioned_gif(
 
 const KEYRING_SERVICE: &str = "lost-board";
 const DEEPL_KEY_USER: &str = "deepl_api_key";
+const LASTFM_KEY_USER: &str = "lastfm_api_key";
 
 /// Store the DeepL API key in the OS secret store (never in config/git).
 #[tauri::command]
@@ -1207,6 +1208,272 @@ fn clear_deepl_key() -> Result<(), String> {
         Err(keyring::Error::NoEntry) => Ok(()),
         Err(e) => Err(format!("failed to clear DeepL key: {e}")),
     }
+}
+
+/// Store the Last.fm API key in the OS secret store.
+#[tauri::command]
+fn set_lastfm_key(key: String) -> Result<(), String> {
+    let entry = keyring::Entry::new(KEYRING_SERVICE, LASTFM_KEY_USER)
+        .map_err(|e| format!("secret store error: {e}"))?;
+    entry
+        .set_password(&key)
+        .map_err(|e| format!("failed to store Last.fm key: {e}"))
+}
+
+/// Whether a Last.fm API key is stored (does not return the key).
+#[tauri::command]
+fn lastfm_key_status() -> bool {
+    keyring::Entry::new(KEYRING_SERVICE, LASTFM_KEY_USER)
+        .and_then(|e| e.get_password())
+        .map(|p| !p.is_empty())
+        .unwrap_or(false)
+}
+
+/// Remove the stored Last.fm API key.
+#[tauri::command]
+fn clear_lastfm_key() -> Result<(), String> {
+    let entry = keyring::Entry::new(KEYRING_SERVICE, LASTFM_KEY_USER)
+        .map_err(|e| format!("secret store error: {e}"))?;
+    match entry.delete_credential() {
+        Ok(()) => Ok(()),
+        Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(format!("failed to clear Last.fm key: {e}")),
+    }
+}
+
+#[derive(Clone, serde::Serialize, Default)]
+struct MoodTag {
+    name: String,
+    count: f64,
+}
+
+#[derive(Clone, serde::Serialize, Default)]
+struct MoodInfo {
+    bpm: Option<f64>,
+    gain: Option<f64>,
+    tags: Vec<MoodTag>,
+    source: Vec<String>,
+}
+
+static MOOD_CACHE: std::sync::OnceLock<
+    StdMutex<std::collections::HashMap<String, MoodInfo>>,
+> = std::sync::OnceLock::new();
+
+fn mood_cache() -> &'static StdMutex<std::collections::HashMap<String, MoodInfo>> {
+    MOOD_CACHE.get_or_init(|| StdMutex::new(std::collections::HashMap::new()))
+}
+
+fn main_artist_name(artist: &str) -> String {
+    let lower = artist.to_lowercase();
+    let mut cut = artist.len();
+    for marker in [",", "&", " feat", " ft.", " x "] {
+        if let Some(i) = lower.find(marker) {
+            cut = cut.min(i);
+        }
+    }
+    artist[..cut].trim().to_string()
+}
+
+/// Deezer tempo/loudness plus optional Last.fm mood tags. Cached per track for
+/// the session; network failure is non-fatal and returns an empty mood.
+#[tauri::command]
+async fn mood_lookup(title: String, artist: String, duration_ms: u64) -> Result<MoodInfo, String> {
+    let key = format!("{}|{}", title.trim().to_lowercase(), artist.trim().to_lowercase());
+    if let Some(hit) = mood_cache().lock().unwrap().get(&key).cloned() {
+        return Ok(hit);
+    }
+    let client = reqwest::Client::new();
+    let timeout = std::time::Duration::from_secs(10);
+    let mut info = MoodInfo::default();
+    let mut album_id: Option<i64> = None;
+    let clean = clean_title(&title);
+    let lead = main_artist_name(&artist);
+    let target = (duration_ms as f64 / 1000.0).round();
+
+    let query = format!("{} {}", lead, clean);
+    if let Ok(resp) = client
+        .get("https://api.deezer.com/search")
+        .query(&[("q", query.as_str()), ("limit", "6")])
+        .header("User-Agent", LYRICS_UA)
+        .timeout(timeout)
+        .send()
+        .await
+    {
+        if let Ok(v) = resp.json::<serde_json::Value>().await {
+            if let Some(list) = v.get("data").and_then(|x| x.as_array()) {
+                let mut best: Option<(f64, i64)> = None;
+                for item in list {
+                    let t = item.get("title").and_then(|x| x.as_str()).unwrap_or("");
+                    let a = item
+                        .get("artist")
+                        .and_then(|x| x.get("name"))
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("");
+                    let dur = item.get("duration").and_then(|x| x.as_f64()).unwrap_or(0.0);
+                    let mut score = 0.0;
+                    let tl = t.to_lowercase();
+                    if tl == clean.to_lowercase() {
+                        score += 3.0;
+                    } else if tl.contains(&clean.to_lowercase()) || clean.to_lowercase().contains(&tl) {
+                        score += 1.5;
+                    } else {
+                        score -= 2.0;
+                    }
+                    if a.to_lowercase().contains(&lead.to_lowercase()) {
+                        score += 2.0;
+                    }
+                    if target > 1.0 && dur > 0.0 {
+                        let d = (dur - target).abs();
+                        score += if d < 2.0 { 2.0 } else if d < 6.0 { 1.0 } else if d < 15.0 { 0.0 } else { -1.5 };
+                    }
+                    if let Some(id) = item.get("id").and_then(|x| x.as_i64()) {
+                        if best.as_ref().map(|(s, _)| score > *s).unwrap_or(true) {
+                            best = Some((score, id));
+                        }
+                    }
+                }
+                if let Some((score, id)) = best {
+                    if score >= 3.0 {
+                        if let Ok(resp) = client
+                            .get(format!("https://api.deezer.com/track/{id}"))
+                            .header("User-Agent", LYRICS_UA)
+                            .timeout(timeout)
+                            .send()
+                            .await
+                        {
+                            if let Ok(t) = resp.json::<serde_json::Value>().await {
+                                let bpm = t.get("bpm").and_then(|x| x.as_f64()).unwrap_or(0.0);
+                                if bpm > 0.0 {
+                                    info.bpm = Some(bpm);
+                                }
+                                if let Some(gain) = t.get("gain").and_then(|x| x.as_f64()) {
+                                    info.gain = Some(gain);
+                                }
+                                album_id = t
+                                    .get("album")
+                                    .and_then(|x| x.get("id"))
+                                    .and_then(|x| x.as_i64());
+                                info.source.push("deezer".into());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let lfm_key = keyring::Entry::new(KEYRING_SERVICE, LASTFM_KEY_USER)
+        .and_then(|e| e.get_password())
+        .ok()
+        .filter(|k| !k.is_empty());
+    if let Some(key) = lfm_key {
+        let base = "https://ws.audioscrobbler.com/2.0/?format=json&autocorrect=1".to_string();
+        let mut tags: Vec<MoodTag> = Vec::new();
+        if let Ok(resp) = client
+            .get(&base)
+            .query(&[
+                ("api_key", key.as_str()),
+                ("method", "track.gettoptags"),
+                ("artist", lead.as_str()),
+                ("track", clean.as_str()),
+            ])
+            .header("User-Agent", LYRICS_UA)
+            .timeout(timeout)
+            .send()
+            .await
+        {
+            if let Ok(v) = resp.json::<serde_json::Value>().await {
+                for t in v
+                    .get("toptags")
+                    .and_then(|x| x.get("tag"))
+                    .and_then(|x| x.as_array())
+                    .into_iter()
+                    .flatten()
+                {
+                    let name = t.get("name").and_then(|x| x.as_str()).unwrap_or("").to_lowercase();
+                    if !name.is_empty() {
+                        tags.push(MoodTag {
+                            name,
+                            count: t.get("count").and_then(|x| x.as_str()).and_then(|x| x.parse().ok()).unwrap_or(1.0),
+                        });
+                    }
+                }
+            }
+        }
+        if tags.len() < 3 {
+            if let Ok(resp) = client
+                .get(&base)
+                .query(&[
+                    ("api_key", key.as_str()),
+                    ("method", "artist.gettoptags"),
+                    ("artist", lead.as_str()),
+                ])
+                .header("User-Agent", LYRICS_UA)
+                .timeout(timeout)
+                .send()
+                .await
+            {
+                if let Ok(v) = resp.json::<serde_json::Value>().await {
+                    for t in v
+                        .get("toptags")
+                        .and_then(|x| x.get("tag"))
+                        .and_then(|x| x.as_array())
+                        .into_iter()
+                        .flatten()
+                    {
+                        let name = t.get("name").and_then(|x| x.as_str()).unwrap_or("").to_lowercase();
+                        if !name.is_empty() {
+                            tags.push(MoodTag {
+                                name,
+                                count: t.get("count").and_then(|x| x.as_str()).and_then(|x| x.parse().ok()).unwrap_or(1.0) * 0.6,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        if !tags.is_empty() {
+            info.tags = tags.into_iter().take(15).collect();
+            info.source.push("last.fm".into());
+        }
+    }
+
+    if info.tags.is_empty() {
+        if let Some(id) = album_id {
+            if let Ok(resp) = client
+                .get(format!("https://api.deezer.com/album/{id}"))
+                .header("User-Agent", LYRICS_UA)
+                .timeout(timeout)
+                .send()
+                .await
+            {
+                if let Ok(v) = resp.json::<serde_json::Value>().await {
+                    let mut genres = Vec::new();
+                    for g in v
+                        .get("genres")
+                        .and_then(|x| x.get("data"))
+                        .and_then(|x| x.as_array())
+                        .into_iter()
+                        .flatten()
+                    {
+                        let name = g.get("name").and_then(|x| x.as_str()).unwrap_or("").to_lowercase();
+                        if !name.is_empty() {
+                            genres.push(MoodTag { name, count: 1.0 });
+                        }
+                    }
+                    if !genres.is_empty() {
+                        info.tags = genres;
+                        info.source.push("deezer-genres".into());
+                    }
+                }
+            }
+        }
+    }
+
+    if !info.source.is_empty() {
+        mood_cache().lock().unwrap().insert(key, info.clone());
+    }
+    Ok(info)
 }
 
 #[derive(serde::Deserialize)]
@@ -4204,6 +4471,10 @@ pub fn run() {
             set_deepl_key,
             deepl_key_status,
             clear_deepl_key,
+            set_lastfm_key,
+            lastfm_key_status,
+            clear_lastfm_key,
+            mood_lookup,
             deepl_translate,
             load_tile_icon,
             pick_image,
