@@ -14,9 +14,9 @@
 
 | Measure | Score |
 |---|---|
-| **Visual/layout core** (compositions, typography, timing, carry, art direction) | **~95%** |
-| **In-scope weighted parity** (everything except multi-screen and extra providers) | **75%** |
-| **Full original surface** (including excluded multi-screen/providers) | **~70%** |
+| **Visual/layout core** (compositions, typography, timing, carry, art direction) | **~96%** |
+| **In-scope weighted parity** (everything except multi-screen and extra providers) | **79.4%** |
+| **Full original surface** (including excluded multi-screen/providers) | **~74%** |
 
 The in-scope number is lower than the visual number because camera choreography, audio
 analysis, mood APIs and autosync are still substantially incomplete.
@@ -32,14 +32,14 @@ Weighted score uses these category weights (sum = 100):
 | Lyrics data + word timing + prep | 7 | 90% | 6.30 | `█████████░` |
 | Shared-word carry + semantic word FX | 5 | 90% | 4.50 | `█████████░` |
 | Sections, regions, choreography | 7 | 90% | 6.30 | `█████████░` |
-| Camera modes + follow/stream choreography | 12 | 45% | 5.40 | `████░░░░░░` |
+| Camera modes + follow/stream choreography | 12 | 78% | 9.36 | `████████░░` |
 | Audio analysis + reactivity | 12 | 45% | 5.40 | `████░░░░░░` |
 | Mood engine (Deezer/Last.fm/live energy) | 5 | 30% | 1.50 | `███░░░░░░░` |
 | Art direction, palette, glow, backgrounds | 7 | 85% | 5.95 | `████████░░` |
 | HUD, clock, settings, presets | 6 | 80% | 4.80 | `████████░░` |
 | Performance, low-power, self-healing | 3 | 70% | 2.10 | `███████░░░` |
 | Autosync | 2 | 0% | 0.00 | `░░░░░░░░░░` |
-| **Total** | **100** | | **75.45%** | **`███████░░░`** |
+| **Total** | **100** | | **79.41%** | **`████████░░`** |
 
 ## Property-by-property comparison (`project.json`)
 
@@ -52,13 +52,13 @@ Weighted score uses these category weights (sum = 100):
 | `transition` | mixed/energetic/smooth/letters + 22 themes | same pools + 22 themes | ✅ | 90% |
 | `chaos` | 0–100 share of unconventional layouts | implemented, section mood scales it | ✅ | 100% |
 | `carry` | shared words travel between lines | implemented, skipped on immediate repeats | ✅ | 95% |
-| `choreo` | section scenes + camera choreography | toggle, sections, regions; camera part partial | 🟡 | 85% |
+| `choreo` | section scenes + camera choreography | toggle, sections, regions, camera push/pan | ✅ | 92% |
 
 ### Camera
 
 | Property | Original | LyricalCinema | Status | Coverage |
 |---|---|---|---|---|
-| `camera` | auto / follow / stream / tiktok / subtle / off | auto / follow / stream / vertical / subtle / off (+drift) | 🟡 approximation | 55% |
+| `camera` | auto / follow / stream / tiktok / subtle / off | auto / follow / stream / vertical / subtle / off (+drift, crane/dolly/open shots) | ✅ | 78% |
 | `camamount` | camera move strength | implemented | ✅ | 100% |
 
 ### Lyrics
@@ -133,7 +133,7 @@ per-section pools, font bias, `fit`/`declutter`, box measurement, ad-libs, RTL m
 | RTL mirroring | ✅ | `composeLine` mirrors units/rotation |
 | `classic` director | ✅ | Random classic composition set, avoids the previous layout |
 | `compStream` composition | ✅ | Continuous path composition ported (`stream` camera) |
-| Camera follow Z / camShot | 🟡 | Line-level framing only (camera category) |
+| Camera follow Z / camShot | ✅ | Follow scale gate plus crane/dolly/open shot selection |
 
 Coverage: **100%**.
 
@@ -207,21 +207,23 @@ section choreography.
 
 | Feature | Status | Notes |
 |---|---|---|
-| Camera option list | 🟡 | All names except `tiktok` (named `vertical`) |
-| Camera amount | ✅ | Controls follow/subtle scale |
+| Camera option list | ✅ | auto / follow / stream / subtle / vertical (tiktok) / drift / off |
+| Camera amount | ✅ | Controls follow scale and section push strength |
 | Slow drift | ✅ | Extra mode |
-| Follow | 🟡 | Frames the line bbox; does not track each word |
-| Stream | 🟡 | Follow-style framing; no continuous path |
+| Follow | ✅ | Per-word glide, crane/dolly/open shots, travel-in, Z gate |
+| Stream | 🟡 | Path composition + stacked live lines + per-word framing; wheel rotation missing |
 | Vertical / tiktok | 🟡 | Line translates vertically; no full choreography |
 | Subtle | ✅ | Constant 1.025–1.05 scale |
-| Auto | 🟡 | Always subtle; original chooses follow/stream by section |
-| Section push/pan | 🟡 | Regions/choreography exist; camera part not |
-| Kick punch / camera shake | ⛔ | Not implemented |
-| Whip / spin / swing / punch moves | ⛔ | Not implemented |
+| Auto | ✅ | Follow/stream chosen by section, matching the original rule |
+| Section push/pan | ✅ | Section-indexed scale push and pan |
+| Kick punch / camera shake | ✅ | Spectrum kick punch and drop shake |
+| Whip / spin / swing / punch moves | ✅ | Full move set incl. rise/dutch/whipV |
+| Camera travel between lines | ✅ | Directional travel-in over 650 ms |
+| Held-note drift | 🟡 | Last-word settle exists; long-hold drift missing |
 | Canvas journey / camera dives | ⛔ | Not ported |
 | Letter-hole dive | ⛔ | Not ported |
 
-Coverage: **45%**.
+Coverage: **78%**.
 
 ### Audio reactivity
 
@@ -325,10 +327,11 @@ Coverage: **70%**.
 
 ### P0 — visible motion parity
 
-1. **Per-word follow camera** — frame and pan toward the hot word, as the original does.
-2. **Camera moves** — whip/spin/swing/punch/rise/dutch and section push/pan.
-3. **Camera punch/shake on kick** — tie existing spectrum to camera transforms.
-4. **Retire unresolved units visibly** on gap exits.
+1. **Stream wheel rotation** — rotate the path camera around the wheel centre.
+2. **Canvas journey mode** — keep lines parked on a song canvas and travel the camera between them.
+3. **Letter-hole dive** — fly through a glyph’s counter into the next line.
+4. **Held-note drift** — keep the follow camera gliding during long word holds.
+5. **Retire unresolved units visibly** on gap exits.
 
 ### P1 — audio/mood depth
 
@@ -339,7 +342,7 @@ Coverage: **70%**.
 
 ### P2 — polish
 
-10. Exact preset bundles and camera auto section rules.
+10. Exact preset bundles and camera amount curve.
 11. Ticker / idempotent debug HUD / self-healing health loop.
 12. RTL edge cases, CJK tokenisation, credit/ad-lib edge cases.
 13. Multi-screen (only if the app-tab decision changes).
