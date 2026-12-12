@@ -164,6 +164,8 @@
       const root = container.querySelector(".lc-app");
       const stage = root.querySelector(".lc-stage");
       const measEl = root.querySelector(".lc-meas");
+      // Immersive app tab: hide the shell app bar, like the Spotify app.
+      ctx.setImmersive?.(true);
       const bg = root.querySelector(".lc-bg");
       const glow = root.querySelector(".lc-glow");
       const empty = root.querySelector(".lc-empty");
@@ -322,10 +324,49 @@
         progress.style.width = `${track.duration_ms ? Math.min(100, (now / track.duration_ms) * 100) : 0}%`;
       }
 
+      function fallOut(el, stagger, W, H) {
+        const nodes = [...el.querySelectorAll(".lc-unit")];
+        let end = 0;
+        nodes.forEach((node, i) => {
+          const left = parseFloat(node.style.left) || 0;
+          const top = parseFloat(node.style.top) || 0;
+          const dist = H - top + 80;
+          const dur = Math.round(650 + 520 * Math.min(1.6, dist / Math.max(1, H)));
+          const delay = i * stagger;
+          try {
+            node.animate(
+              [
+                { transform: node.style.transform || "none", opacity: 1 },
+                { opacity: 1, offset: 0.35 },
+                {
+                  transform: `translate(${(left % 2 ? 1 : -1) * (30 + (left % 50))}px, ${dist}px) rotate(${left % 2 ? 24 : -24}deg)`,
+                  opacity: 0,
+                },
+              ],
+              { duration: dur, delay, easing: "cubic-bezier(.5,0,.85,.4)", fill: "forwards" }
+            );
+          } catch {
+            node.style.opacity = "0";
+          }
+          end = Math.max(end, delay + dur);
+        });
+        return end;
+      }
+
       function exitLine(el, theme, W, H, fast) {
         if (!el) return;
         const nodes = [...el.querySelectorAll(".lc-unit")];
-        const dur = Math.round(280 * (fast || 1));
+        const EXIT_MS = {
+          slam: 620, drop: 900, zoom: 620, spin: 750, fade: 900, wipe: 600, rise: 600, pop: 500,
+          collide: 620, gravity: 950, flip: 700, swing: 700, stretch: 600, squash: 550, rubber: 700,
+          skew: 650, fly: 850, orbit: 850, split: 600, iris: 650, cascade: 650, wave: 650,
+        };
+        const dur = Math.round((EXIT_MS[theme] || 600) * (fast || 1));
+        if (theme === "drop" || theme === "gravity") {
+          const end = fallOut(el, theme === "drop" ? 30 : 55, W, H);
+          setTimeout(() => el.remove(), end + 80);
+          return;
+        }
         nodes.forEach((node, i) => {
           const left = parseFloat(node.style.left) || 0;
           const top = parseFloat(node.style.top) || 0;
@@ -439,7 +480,7 @@
         const y1 = Math.max(...boxes.map((b) => b.y1));
         const cx = (x0 + x1) / 2;
         const cy = (y0 + y1) / 2;
-        if (cam === "follow" || cam === "stream") {
+        if (cam === "follow") {
           const bw = Math.max(1, x1 - x0);
           const bh = Math.max(1, y1 - y0);
           const maxScale = 1 + (Math.max(0, Math.min(100, Number(s.cameraAmount) || 50)) / 100) * 0.85;
@@ -448,6 +489,11 @@
             scale > 1.06
               ? `translate(${(W / 2 - cx * scale).toFixed(1)}px, ${(H / 2 - cy * scale).toFixed(1)}px) scale(${scale.toFixed(3)})`
               : "none";
+        } else if (cam === "stream") {
+          const bw = Math.max(1, x1 - x0);
+          const bh = Math.max(1, y1 - y0);
+          const scale = Math.max(0.5, Math.min(1.4, W / (bw * 1.15), H / (bh * 1.15)));
+          stage.style.transform = `translate(${(W / 2 - cx * scale).toFixed(1)}px, ${(H / 2 - cy * scale).toFixed(1)}px) scale(${scale.toFixed(3)})`;
         } else if (cam === "subtle") {
           stage.style.transform = `scale(${(1 + ((Number(s.cameraAmount) || 50) / 100) * 0.05).toFixed(3)})`;
         } else if (cam === "vertical") {
@@ -513,6 +559,9 @@
           measure: measureText,
           layout: s.layout === "auto" ? "auto" : s.layout,
           theme: s.transition,
+          stream: s.camera === "stream",
+          index,
+          nextSec: next && next.sec ? next.sec : null,
           chaos:
             ((Number(s.chaos) || 35) / 100) *
             (0.45 +
@@ -557,7 +606,12 @@
         lastLayout = composed.layout;
         const lineOut = Math.max(0, (next ? Number(next.t_ms) - lineStart : 3000) / 1000);
         const fast = lineOut > 0 && lineOut < 2.4 ? Math.max(0.28, lineOut / 2.4) : 1;
-        const unitLead = Math.min(0.5, 0.7 * fast * 0.55);
+        const THEME_MS = {
+          slam: 850, drop: 900, zoom: 700, spin: 1000, fade: 1400, wipe: 550, rise: 700, pop: 550,
+          collide: 1000, gravity: 950, flip: 800, swing: 800, stretch: 600, squash: 500, rubber: 900,
+          skew: 750, fly: 1000, orbit: 1100, split: 600, iris: 700, cascade: 700, wave: 700,
+        };
+        const unitLead = Math.min(0.5, ((THEME_MS[theme] || 700) * 0.55) / 1000);
         const repeatLine =
           !!prev &&
           String(prev.text || "")
@@ -594,11 +648,13 @@
         for (const u of composed.units) {
           const unitEl = document.createElement("div");
           const mods = (u.mods || "").trim().split(/\s+/).filter(Boolean);
-          unitEl.className = ["lc-unit", `lc-${u.font || "f-cond"}`, ...mods.map((m) => `lc-${m}`)].join(" ");
+          unitEl.className = ["lc-unit", `lc-${u.font || "f-cond"}`, `lc-theme-${theme}`, ...mods.map((m) => `lc-${m}`)].join(" ");
+          if (theme === "cascade") unitEl.classList.add("lc-cascade");
+          if (theme === "wave") unitEl.classList.add("lc-wave");
           unitEl.style.left = `${u.x}px`;
           unitEl.style.top = `${u.y}px`;
           unitEl.style.fontSize = `${u.fs}px`;
-          unitEl.style.transitionDuration = `${(0.7 * fast).toFixed(2)}s`;
+          if (fast < 1) unitEl.style.transitionDuration = `${(0.7 * fast).toFixed(2)}s`;
           const from = CoreRef.transitionIn(theme, u, unitIndex++, W, H);
           const pre = from.ex ? "perspective(1600px) " : "";
           const post = from.ex ? ` ${from.ex}` : "";
@@ -608,7 +664,10 @@
           }deg) scale(${from.s})${post}`;
           unitEl.style.transform = start;
           unitEl.style.opacity = "0";
-          if (theme === "wipe") unitEl.style.clipPath = "inset(0 0 100% 0)";
+          if (theme === "wipe") unitEl.style.clipPath = "inset(0 100% 0 0)";
+          if (theme === "rise") unitEl.style.clipPath = "inset(100% 0 0 0)";
+          if (theme === "split") unitEl.style.clipPath = "inset(0 50% 0 50%)";
+          if (theme === "iris") unitEl.style.clipPath = "circle(0% at 50% 50%)";
           let at = u.deco ? lineStartAt : Math.min(...u.ids.map((i) => times[i] ?? lineStart));
           const op = u.op == null ? 1 : u.op;
 
@@ -680,6 +739,8 @@
             el: unitEl,
             at,
             final,
+            start,
+            theme,
             op,
             on: false,
             lead: unitLead,
@@ -795,10 +856,36 @@
         for (const u of units) {
           if (!u.on && pos + (u.lead || 0) >= u.at) {
             u.on = true;
-            u.el.style.transform = u.final;
-            u.el.style.opacity = String(u.op);
-            if (lineTheme === "wipe") u.el.style.clipPath = "inset(0 0 0 0)";
             u.el.classList.add("is-in");
+            if (u.theme === "collide") {
+              try {
+                const a = u.el.animate(
+                  [
+                    { transform: u.start, opacity: 0, offset: 0 },
+                    { transform: u.final, opacity: u.op, offset: 0.72 },
+                    { transform: `${u.final} scale(1.03)`, opacity: u.op, offset: 0.86 },
+                    { transform: u.final, opacity: u.op, offset: 1 },
+                  ],
+                  { duration: 1000, easing: "cubic-bezier(.1,.7,.3,1)", fill: "forwards" }
+                );
+                a.onfinish = () => {
+                  u.el.style.transform = u.final;
+                  u.el.style.opacity = String(u.op);
+                  try { a.cancel(); } catch {}
+                };
+              } catch {
+                u.el.style.transform = u.final;
+                u.el.style.opacity = String(u.op);
+              }
+            } else {
+              u.el.style.transform = u.final;
+              u.el.style.opacity = String(u.op);
+              if (u.theme === "wipe" || u.theme === "rise" || u.theme === "split") {
+                u.el.style.clipPath = "inset(-40% -12% -40% -12%)";
+              } else if (u.theme === "iris") {
+                u.el.style.clipPath = "circle(110% at 50% 50%)";
+              }
+            }
           }
         }
         let hot = null;
@@ -921,6 +1008,7 @@
           track = next;
           lastLayout = "";
           lastPos = 0;
+          CoreRef.resetStream?.();
           setAccent();
           setBackground();
           refreshOffsetUI();
@@ -1195,6 +1283,7 @@
 
     unmount(container, ctx) {
       if (window.__lyricalCinemaDebug) delete window.__lyricalCinemaDebug;
+      ctx?.setImmersive?.(false);
       // Timers/rAF are registered through addTimer; clearBodyTimers runs on slot
       // switch. This is the belt-and-braces path for a direct unmount call.
       if (ctx?.clearBodyTimers) ctx.clearBodyTimers(container);

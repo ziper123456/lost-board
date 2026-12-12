@@ -116,6 +116,234 @@
     return m;
   }
 
+  const STREAM = { path: null };
+
+  const PHASES = ["right", "down", "diag", "vert", "wheel", "wave", "crescendo", "rise", "slam", "arc"];
+  const PH_VERT = ["down", "vert", "slam"];
+
+  function compStream(words, ctx) {
+    let P = STREAM.path;
+    if (!P) {
+      const h = hashStr((ctx.text || "") + "|path" + (ctx.index || 0)) >>> 0;
+      const phase = ["right", "diag", "right", "down"][h % 4];
+      P = STREAM.path = {
+        x: 0,
+        y: 0,
+        phase,
+        n: 0,
+        len: 2 + (h % 2),
+        font: ["f-cond", "f-impact", "f-black"][(h >>> 3) % 3],
+        lastWheel: -99,
+        k: 0,
+      };
+    } else if (P.n >= P.len) {
+      const h = hashStr(words.join(" ") + "|ph" + (ctx.index || 0)) >>> 0;
+      let opts = PHASES.filter(
+        (p) =>
+          p !== P.phase &&
+          !(p === "wheel" && ((ctx.index || 0) - P.lastWheel < 10 || P.phase === "vert")) &&
+          !(p === "slam" && ((ctx.index || 0) - (P.lastSlam ?? -99) < 6 || words.length > 4)) &&
+          !((p === "down" || p === "vert") && words.length > 8) &&
+          !(p === "arc" && (ctx.index || 0) - (P.lastArc ?? -99) < 5)
+      );
+      const sec = ctx.section && ctx.section.type;
+      const nsec = ctx.nextSection && ctx.nextSection.type;
+      const build = sec === "pre" || (nsec === "chorus" && sec !== "chorus");
+      const big = sec === "chorus" || ctx.fontBias === "intense";
+      const calm = sec === "verse" && ctx.fontBias === "calm";
+      const pref = build ? ["crescendo", "rise"] : big ? ["slam", "diag", "wave", "crescendo"] : calm ? ["wave", "arc", "down", "right"] : null;
+      const pp = pref && opts.filter((p) => pref.includes(p));
+      let np = pp && pp.length && (h >>> 8) % 10 < 7 ? pp[(h >>> 12) % pp.length] : opts[h % opts.length];
+      if (np === "slam" && words.length > 4) np = "crescendo";
+      const b = H * 0.15;
+      const wasV = PH_VERT.includes(P.phase);
+      const isV = PH_VERT.includes(np);
+      if (isV) {
+        P.y += b * 1.25;
+        if (!wasV) P.x -= H * 0.3;
+      } else {
+        P.y += b * 0.9;
+        if (P.phase === "wheel" || P.phase === "arc") P.y -= b * 0.9;
+        if (wasV) P.x = Math.max(P.x, P.ex || P.x) + b * 0.4;
+        if (np === "rise") P.y += b * 1.2;
+      }
+      P.phase = np;
+      P.n = 0;
+      P.len = np === "wheel" || np === "arc" ? 1 : np === "slam" ? 1 + ((h >>> 4) % 2) : 1 + ((h >>> 4) % 3);
+      if (np === "wheel") P.lastWheel = ctx.index || 0;
+      if (np === "slam") P.lastSlam = ctx.index || 0;
+      if (np === "arc") P.lastArc = ctx.index || 0;
+    }
+    P.n++;
+    P.k++;
+    if ((P.phase === "wheel" || P.phase === "arc") && P.n === 1) P.x = Math.max(P.x, P.ex || P.x) + H * 0.15;
+    const font = P.font || "f-black";
+    const base = H * 0.15;
+    const us = [];
+    const mm = words.map((w) => measure(w, font));
+    let longest = 0;
+    words.forEach((w, i) => {
+      if (w.length > words[longest].length) longest = i;
+    });
+    const unitU = (i, fs, x, y, r, mods, fx, fy) => ({
+      ids: [i],
+      font,
+      fs,
+      x,
+      y,
+      r,
+      mods,
+      from: { x: x + fx, y: y + fy, r, s: 1 },
+    });
+    const ph = P.phase;
+    let wheel = null;
+    if (ph === "right") {
+      let x = P.x;
+      words.forEach((w, i) => {
+        const fs = base * (i === longest ? 1.45 : 1);
+        const ww = (mm[i].w * fs) / 100;
+        us.push(unitU(i, fs, x + ww / 2, P.y, 0, i === longest ? "acc" : "", W * 0.08, 0));
+        x += ww * (i === longest ? 1.12 : 1) + base * 0.32;
+      });
+      P.x = x + base * 0.25;
+    } else if (ph === "down") {
+      let y = P.y;
+      words.forEach((w, i) => {
+        const fs = Math.min((H * 0.2), (W * 0.3 * 100) / mm[i].w);
+        const ww = (mm[i].w * fs) / 100;
+        const hh = (mm[i].h * fs) / 100;
+        us.push(unitU(i, fs, P.x + ww / 2, y + hh * 0.42, 0, i === longest ? "acc" : i % 3 === 2 ? "outline" : "", 0, H * 0.08));
+        y += hh * 0.84;
+      });
+      P.y = y + base * 0.1;
+    } else if (ph === "diag") {
+      let x = P.x;
+      let y = P.y;
+      words.forEach((w, i) => {
+        const fs = base * (i === longest ? 1.3 : 1);
+        const ww = (mm[i].w * fs) / 100;
+        const hh = (mm[i].h * fs) / 100;
+        us.push(unitU(i, fs, x + ww / 2, y, 0, i === longest ? "acc" : "", W * 0.05, H * 0.05));
+        x += ww * (i === longest ? 0.75 : 0.66) + base * 0.18;
+        y += hh * 0.74;
+      });
+      P.x = x;
+      P.y = y;
+    } else if (ph === "vert") {
+      let y = P.y;
+      words.forEach((w, i) => {
+        const fs = base * (i === longest ? 1.35 : 1.05);
+        const ww = (mm[i].w * fs) / 100;
+        us.push(unitU(i, fs, P.x, y + ww / 2, 90, i === longest ? "acc" : "", 0, H * 0.1));
+        y += ww + base * 0.3;
+      });
+      P.y = y + base * 0.2;
+    } else if (ph === "wave") {
+      let x = P.x;
+      let a = P.wv || 0;
+      const amp = H * 0.11;
+      words.forEach((w, i) => {
+        const fs = base * (i === longest ? 1.3 : 0.95);
+        const ww = (mm[i].w * fs) / 100;
+        const mid = a + ww / (base * 2.2);
+        const y = P.y + Math.sin(mid) * amp;
+        const sl = (Math.atan((Math.cos(mid) * amp) / (base * 2.2)) * 180) / Math.PI * 0.7;
+        us.push(unitU(i, fs, x + ww / 2, y, sl, i === longest ? "acc" : "", 0, H * 0.08));
+        x += ww * 1.06 + base * 0.42;
+        a += (ww * 1.06 + base * 0.42) / (base * 2.2);
+      });
+      P.x = x + base * 0.2;
+      P.wv = a;
+    } else if (ph === "crescendo") {
+      let x = P.x;
+      const n = words.length;
+      words.forEach((w, i) => {
+        const fs = base * (0.55 + (1.35 * (n > 1 ? i / (n - 1) : 1)));
+        const ww = (mm[i].w * fs) / 100;
+        const hh = (mm[i].h * fs) / 100;
+        us.push(unitU(i, fs, x + ww / 2, P.y + base * 0.45 - hh * 0.45, 0, i === n - 1 ? "acc" : "", W * 0.04, 0));
+        x += ww + fs * 0.22;
+      });
+      P.x = x + base * 0.3;
+    } else if (ph === "rise") {
+      let x = P.x;
+      let y = P.y;
+      words.forEach((w, i) => {
+        const fs = base * (i === longest ? 1.3 : 1);
+        const ww = (mm[i].w * fs) / 100;
+        const hh = (mm[i].h * fs) / 100;
+        us.push(unitU(i, fs, x + ww / 2, y, 0, i === longest ? "acc" : "", 0, H * 0.06));
+        x += ww * (i === longest ? 0.75 : 0.66) + base * 0.18;
+        y -= hh * 0.74;
+      });
+      P.x = x;
+      P.y = y;
+    } else if (ph === "slam") {
+      let y = P.y;
+      words.forEach((w, i) => {
+        const fs = Math.min((H * 0.34), (W * 0.6 * 100) / mm[i].w);
+        const ww = (mm[i].w * fs) / 100;
+        const hh = (mm[i].h * fs) / 100;
+        us.push(unitU(i, fs, P.x + ww / 2, y + hh * 0.42, 0, i % 2 ? "outline" : "acc", 0, -H * 0.05));
+        y += hh * 0.86;
+      });
+      P.y = y + base * 0.1;
+    } else if (ph === "arc") {
+      let fs = base * 0.95;
+      let arc = words.reduce((a, w, i) => a + ((mm[i].w * fs) / 100) * (i === longest ? 1.12 : 1) + fs * 0.6, 0);
+      let R = Math.max(H * 0.3, arc / (Math.PI * 0.92));
+      if (R > H * 0.55) {
+        fs *= (H * 0.55) / R;
+        arc *= (H * 0.55) / R;
+        R = H * 0.55;
+      }
+      const cx = P.x + R;
+      const cy = P.y + R * 0.35;
+      let th = Math.PI + (Math.PI - arc / R) / 2;
+      words.forEach((w, i) => {
+        const ww = ((mm[i].w * fs) / 100) * (i === longest ? 1.12 : 1);
+        const step = (ww + fs * 0.6) / R;
+        th += step / 2;
+        const t = th;
+        th += step / 2;
+        us.push(unitU(i, fs, cx + R * Math.cos(t), cy + R * Math.sin(t), (t * 180) / Math.PI + 90, i === longest ? "acc" : "", 0, H * 0.05));
+      });
+      P.x = cx + R + base * 0.5;
+      P.y = cy;
+    } else {
+      let fs = base * 0.95;
+      let arc = words.reduce((a, w, i) => a + (mm[i].w * fs) / 100 + fs * 0.45, 0);
+      let R = Math.max(H * 0.26, arc / (2 * Math.PI * 0.82));
+      if (R > H * 0.4) {
+        fs *= (H * 0.4) / R;
+        arc *= (H * 0.4) / R;
+        R = H * 0.4;
+      }
+      const cx = P.x + R;
+      const cy = P.y;
+      let th = -Math.PI / 2;
+      wheel = { cx, cy, R };
+      words.forEach((w, i) => {
+        const ww = (mm[i].w * fs) / 100;
+        const step = (ww + fs * 0.45) / R;
+        th += step / 2;
+        const t = th;
+        th += step / 2;
+        const u = unitU(i, fs, cx + R * Math.cos(t), cy + R * Math.sin(t), (t * 180) / Math.PI + 90, i === longest ? "acc" : "", 0, 0);
+        u.theta = (t * 180) / Math.PI;
+        us.push(u);
+      });
+      P.x = cx + R + base * 0.6;
+      P.y = cy;
+    }
+    P.ex = Math.max(P.ex || -1e9, ...us.map((u) => u.x + (u.r === 90 ? u.fs * 0.5 : (measure(words[u.ids[0]], font).w * u.fs) / 200)));
+    return us;
+  }
+
+  function resetStream() {
+    STREAM.path = null;
+  }
+
   function compStack(words){
   const font=pick(['f-cond','f-impact','f-black']);
   const rows=chunk(words.map((_,i)=>i),words,words.length>6?14:9);
@@ -638,6 +866,25 @@ function compRing(words){
   }
 
   function composeOne(words, opts, prevLayout) {
+    if (opts.layout === "classic") {
+      const n = words.length;
+      let options =
+        n <= 2
+          ? ["hero", "hero", "diag"]
+          : n <= 7
+          ? ["hero", "scatter", "stack", "diag", "stack"]
+          : n <= 12
+          ? ["stack", "diag", "hero"]
+          : ["stack"];
+      const filtered = options.filter((o) => o !== prevLayout);
+      RNG = seeded(hashStr(words.join(" ").toLowerCase() + "|classic|" + (opts.rep || 0)));
+      try {
+        const name = pick(filtered.length ? filtered : options);
+        return { layout: name, units: COMPS[name](words) };
+      } finally {
+        RNG = null;
+      }
+    }
     const layout = layoutFor(words, opts, opts.layout, prevLayout);
     RNG = seeded(hashStr(words.join(" ").toLowerCase() + "|" + layout + "|" + (opts.rep || 0)));
     try {
@@ -921,6 +1168,24 @@ function compRing(words){
     H = baseH * region.h;
     measureImpl = o.measure || null;
     FONT_BIAS = o.fontBias || null;
+    if (o.stream) {
+      W = baseW;
+      H = baseH;
+      RNG = seeded(hashStr(text.toLowerCase() + "|stream"));
+      try {
+        const units = compStream(words, {
+          text,
+          index: o.index || 0,
+          section: o.sec,
+          nextSection: o.nextSec,
+          fontBias: o.fontBias,
+        });
+        const theme = pickTransition(text, o.theme || "mixed", o.repetition || 0, o.lastTheme, o.lowPower, o.sec);
+        return { layout: "stream", units, theme, words, region: { x: 0, y: 0, w: 1, h: 1 } };
+      } finally {
+        RNG = null;
+      }
+    }
     const base = {
       layout: o.layout || "auto",
       chaos: o.chaos == null ? 0.35 : o.chaos,
@@ -1123,6 +1388,7 @@ function compRing(words){
     composeLine,
     prepLines,
     wordFxKind,
+    resetStream,
     sceneLayouts: SCENES,
     transitionIn,
     tokenize,

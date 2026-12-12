@@ -9332,6 +9332,7 @@ function renderCinemaSettings() {
     <label>Layout
       <select id="lc-layout">
         <option value="auto" ${s.layout === "auto" ? "selected" : ""}>Auto</option>
+        <option value="classic" ${s.layout === "classic" ? "selected" : ""}>Classic (random)</option>
         ${core.layouts.map((x) => `<option value="${x}" ${s.layout === x ? "selected" : ""}>${x}</option>`).join("")}
       </select>
     </label>

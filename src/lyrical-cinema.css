@@ -15,6 +15,8 @@
   --lc-dim: 0.55;
 }
 
+.app-view-immersive .lc-app { top: 0; }
+
 .lc-bg {
   position: absolute;
   inset: -8%;
@@ -103,6 +105,33 @@
 }
 
 .lc-app.lc-reduced .lc-unit { transition: opacity 0.2s linear; }
+
+/* Entrance timing per original theme. */
+.lc-theme-slam { transition: transform 0.85s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s 0.1s; }
+.lc-theme-drop { transition: transform 0.9s cubic-bezier(0.34, 1.45, 0.6, 1), opacity 0.25s 0.1s; }
+.lc-theme-zoom { transition: transform 0.7s cubic-bezier(0.2, 0.9, 0.25, 1), opacity 0.4s 0.05s; }
+.lc-theme-spin { transition: transform 1s cubic-bezier(0.2, 1.2, 0.3, 1), opacity 0.35s 0.1s; }
+.lc-theme-fade { transition: transform 1.4s cubic-bezier(0.2, 0.7, 0.2, 1), opacity 0.9s; }
+.lc-theme-wipe { transition: clip-path 0.55s cubic-bezier(0.7, 0, 0.2, 1) 0.05s, opacity 0.01s 0.05s; }
+.lc-theme-rise { transition: clip-path 0.6s cubic-bezier(0.7, 0, 0.2, 1) 0.05s, transform 0.7s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.01s 0.05s; }
+.lc-theme-pop { transition: transform 0.55s cubic-bezier(0.3, 1.8, 0.5, 1), opacity 0.15s 0.05s; }
+.lc-theme-gravity { transition: transform 0.95s cubic-bezier(0.3, 1.35, 0.55, 1) 0.18s, opacity 0.01s 0.18s; }
+.lc-theme-collide { transition: none; }
+.lc-theme-flip, .lc-theme-swing { transition: transform 0.8s cubic-bezier(0.2, 1.25, 0.35, 1), opacity 0.2s 0.05s; transform-origin: 50% 50%; backface-visibility: hidden; }
+.lc-theme-stretch { transition: transform 0.6s cubic-bezier(0.15, 1.3, 0.3, 1), opacity 0.15s; }
+.lc-theme-squash { transition: transform 0.5s cubic-bezier(0.3, 1.9, 0.5, 1), opacity 0.1s; }
+.lc-theme-rubber { transition: transform 0.9s cubic-bezier(0.2, 2.2, 0.4, 0.8), opacity 0.1s; }
+.lc-theme-skew { transition: transform 0.75s cubic-bezier(0.16, 1.15, 0.3, 1), opacity 0.2s 0.05s; }
+.lc-theme-fly { transition: transform 1s cubic-bezier(0.12, 0.9, 0.25, 1), opacity 0.3s 0.1s; }
+.lc-theme-orbit { transition: transform 1.1s cubic-bezier(0.25, 0.9, 0.3, 1), opacity 0.35s 0.1s; }
+.lc-theme-split { transition: clip-path 0.6s cubic-bezier(0.7, 0, 0.2, 1) 0.05s, opacity 0.01s 0.05s; }
+.lc-theme-iris { transition: clip-path 0.7s cubic-bezier(0.6, 0, 0.2, 1) 0.05s, transform 0.9s cubic-bezier(0.2, 0.8, 0.3, 1), opacity 0.01s 0.05s; }
+.lc-theme-cascade, .lc-theme-wave { transition: opacity 0.01s; }
+
+.lc-cascade .lc-l { opacity: 0; translate: 0 -0.7em; rotate: -12deg; transition: translate 0.45s cubic-bezier(0.2, 1.5, 0.4, 1), rotate 0.45s, opacity 0.15s; transition-delay: calc(var(--i, 0) * 28ms); }
+.lc-cascade .lc-w.is-on .lc-l { opacity: 1; translate: 0 0; rotate: 0deg; }
+.lc-wave .lc-l { opacity: 0; translate: 0 0.55em; scale: 0.6; transition: translate 0.5s cubic-bezier(0.3, 1.6, 0.5, 1), scale 0.5s cubic-bezier(0.3, 1.6, 0.5, 1), opacity 0.2s; transition-delay: calc(var(--i, 0) * 35ms); }
+.lc-wave .lc-w.is-on .lc-l { opacity: 1; translate: 0 0; scale: 1; }
 
 .lc-meas {
   position: absolute;

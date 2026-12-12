@@ -53,6 +53,15 @@ for (const name of Core.layouts) {
 assert.strictEqual(Core.transitions.length, 22);
 assert.ok(Core.transitions.includes("iris"));
 
+// classic director + stream composition
+const classic = Core.composeLine("hold the line tonight", { ...opts, layout: "classic" });
+assert.ok(["hero", "scatter", "stack", "diag"].includes(classic.layout), classic.layout);
+Core.resetStream();
+const stream = Core.composeLine("hold the line tonight", { ...opts, stream: true, index: 0 });
+assert.strictEqual(stream.layout, "stream");
+assert.ok(stream.units.length > 0);
+Core.resetStream();
+
 // prep: adlibs, chorus repetition, section labels, long-line split
 const raw = [
   { t_ms: 1000, text: "Hello (oh)" },
