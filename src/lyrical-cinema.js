@@ -25,6 +25,8 @@
     wordSync: true,
     carry: true,
     camera: "auto",
+    cameraAmount: 50,
+    choreo: true,
     background: "art",
     bgColor: "#050507",
     invert: false,
@@ -430,13 +432,14 @@
         if (cam === "follow" || cam === "stream") {
           const bw = Math.max(1, x1 - x0);
           const bh = Math.max(1, y1 - y0);
-          const scale = Math.min(1.55, W / (bw * 1.1), H / (bh * 1.1));
+          const maxScale = 1 + (Math.max(0, Math.min(100, Number(s.cameraAmount) || 50)) / 100) * 0.85;
+          const scale = Math.min(maxScale, W / (bw * 1.1), H / (bh * 1.1));
           stage.style.transform =
             scale > 1.06
               ? `translate(${(W / 2 - cx * scale).toFixed(1)}px, ${(H / 2 - cy * scale).toFixed(1)}px) scale(${scale.toFixed(3)})`
               : "none";
         } else if (cam === "subtle") {
-          stage.style.transform = "scale(1.025)";
+          stage.style.transform = `scale(${(1 + ((Number(s.cameraAmount) || 50) / 100) * 0.05).toFixed(3)})`;
         } else if (cam === "vertical") {
           stage.style.transform = "none";
           try {
@@ -474,11 +477,11 @@
                 1.1),
           repetition: line.rep || 0,
           chorus: !!line.chorus,
-          sec: line.sec || null,
+          sec: s.choreo === false ? null : line.sec || null,
           fontBias:
             s.mood === false
               ? null
-              : line.sec
+              : s.choreo !== false && line.sec
               ? line.sec.type === "chorus"
                 ? "intense"
                 : line.sec.type === "verse"

@@ -1686,6 +1686,8 @@ function lyricalCinemaSettings() {
     wordSync: true,
     carry: true,
     camera: "auto",
+    cameraAmount: 50,
+    choreo: true,
     background: "art",
     glow: true,
     flashes: true,
@@ -9285,6 +9287,8 @@ function renderCinemaSettings() {
       </select>
     </label>
     <label>Chaos <input id="lc-chaos" type="range" min="0" max="100" step="5" value="${s.chaos}" /> <span class="muted" id="lc-chaos-val">${s.chaos}</span></label>
+    <label>Camera amount <input id="lc-camamount" type="range" min="0" max="100" step="5" value="${s.cameraAmount}" /> <span class="muted" id="lc-camamount-val">${s.cameraAmount}</span></label>
+    <label><input id="lc-choreo" type="checkbox" class="switch" ${s.choreo ? "checked" : ""} /> Section choreography</label>
     <label><input id="lc-mood" type="checkbox" class="switch" ${s.mood ? "checked" : ""} /> Section mood</label>`;
   panel.appendChild(presetRow);
   presetRow.querySelector("#lc-preset").addEventListener("change", (e) => {
@@ -9308,6 +9312,19 @@ function renderCinemaSettings() {
     saveState();
     refresh();
   });
+  presetRow.querySelector("#lc-choreo").addEventListener("change", (e) => {
+    s.choreo = e.target.checked;
+    saveState();
+    refresh();
+  });
+  const camAmount = presetRow.querySelector("#lc-camamount");
+  const camAmountVal = presetRow.querySelector("#lc-camamount-val");
+  camAmount.addEventListener("input", (e) => {
+    s.cameraAmount = Number(e.target.value);
+    camAmountVal.textContent = String(s.cameraAmount);
+    scheduleSave();
+  });
+  camAmount.addEventListener("change", refresh);
 
   const style = document.createElement("div");
   style.className = "item-row";
