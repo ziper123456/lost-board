@@ -13,6 +13,7 @@
   --lc-accent: #ff9a62;
   --lc-accent-2: #ffd6a5;
   --lc-dim: 0.55;
+  --lc-glow: 0.12em;
 }
 
 .app-view-immersive .lc-app { top: 0; }
@@ -70,7 +71,7 @@
   mix-blend-mode: screen;
   filter: blur(18px);
   pointer-events: none;
-  transition: opacity 0.4s ease;
+  transition: opacity 0.4s ease, left 0.3s ease, top 0.3s ease;
 }
 
 .lc-app.lc-degraded .lc-glow { display: none; }
@@ -170,7 +171,7 @@
 }
 
 .lc-w.is-on { opacity: 1; }
-.lc-w.is-hot { color: var(--lc-accent); text-shadow: 0 0 0.12em var(--lc-accent); }
+.lc-w.is-hot { color: var(--lc-accent); text-shadow: 0 0 var(--lc-glow, 0.12em) var(--lc-accent); }
 
 .lc-carried .lc-w { opacity: 0.45; }
 .lc-carried .lc-w.is-on { opacity: 1; }

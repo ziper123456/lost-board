@@ -195,6 +195,7 @@
       let units = [];
       let wordSpans = [];
       let lastHot = null;
+      let lastAimAt = 0;
       let currentSec = null;
       let lastSecKey = "";
       let lastLayout = "";
@@ -214,8 +215,6 @@
       let camLastPunch = 0;
       let camLastNudge = 0;
       let camLastLine = -9;
-      let camAudioLow = 0;
-      let camDropArmed = 0;
       let lineCamMode = "off";
       let camShot = "follow";
       let camOpened = false;
@@ -223,7 +222,31 @@
       let camLastDir = null;
       let camHoldTimer = 0;
       const streamLive = [];
-      const audio = { low: 0, mid: 0, high: 0, rms: 0, avg: 0, lastKick: 0 };
+      const audio = {
+        low: 0,
+        mid: 0,
+        high: 0,
+        tot: 0,
+        rms: 0,
+        avg: 0,
+        lowA: 0.3,
+        highA: 0.3,
+        totSlow: 0.3,
+        flat: 0,
+        flatA: null,
+        dist: 0,
+        vocal: 0,
+        e3: null,
+        eSong: null,
+        secE: 0.5,
+        lastKick: 0,
+        lastHat: 0,
+        lastDrop: 0,
+        evKick: 0,
+        evHat: 0,
+        evDrop: 0,
+        pk: { l: 0.001, m: 0.001, h: 0.001, t: 0.001 },
+      };
       let unlistenSpectrum = null;
       let animation = 0;
       let lastArt = "";
@@ -1395,13 +1418,12 @@
           applyWordFx(hot, hot.dataset.word || "", hotHold);
           camFollowWord(hot);
           camNudgeWord(hot);
+          if (now - lastAimAt > 250) {
+            lastAimAt = now;
+            aimLight(hot);
+          }
         }
-        if (s.glow && !root.classList.contains("lc-degraded")) {
-          const react = Math.max(0, Math.min(1, (Number(s.reactivity) || 0) / 100));
-          glow.style.opacity = String(
-            Math.min(0.72, 0.16 + Math.min(0.2, (Number(s.intensity) || 55) / 500) + audio.low * 0.26 * react)
-          );
-        }
+        updateAudioVisuals(now);
         renderHud();
       }
 
@@ -1563,6 +1585,23 @@
               transform: cameraEl.style.transform,
             };
           },
+          audioState() {
+            return {
+              low: audio.low,
+              mid: audio.mid,
+              high: audio.high,
+              tot: audio.tot,
+              flat: audio.flat,
+              dist: audio.dist,
+              vocal: audio.vocal,
+              secE: audio.secE,
+              kick: audio.evKick,
+              drop: audio.evDrop,
+            };
+          },
+          feedSpectrum(bands) {
+            onSpectrum({ bands, rms: 0.2 });
+          },
           freeze(on) {
             debugFreeze = !!on;
           },
@@ -1597,47 +1636,194 @@
         };
       }
 
-      function onSpectrum(payload) {
-        if (!payload) return;
-        const low = Math.max(0, Number(payload.low) || 0);
-        const mid = Math.max(0, Number(payload.mid) || 0);
-        const high = Math.max(0, Number(payload.high) || 0);
-        const rms = Math.max(0, Number(payload.rms) || 0);
-        audio.avg = audio.avg ? audio.avg * 0.92 + low * 0.08 : low;
-        const gain = Math.max(0.6, Math.min(4, 0.2 / (audio.avg || 0.05)));
-        audio.low = Math.min(2, low * gain);
-        audio.mid = Math.min(2, mid * gain);
-        audio.high = Math.min(2, high * gain);
-        audio.rms = Math.min(2, rms * gain);
-        root.style.setProperty("--lc-bass", String(audio.low));
-        const now = performance.now();
-        if (audio.low > 0.85 && camDropArmed && now - camDropArmed < 1600) {
-          camShake();
-          camDropArmed = 0;
-        }
-        if (audio.low < 0.22) camDropArmed = now;
-        if (s.reactivity > 0 && audio.low > Math.max(0.35, audio.avg * gain * 1.55) && now - audio.lastKick > 180) {
-          audio.lastKick = now;
-          pulseGlow(0.9);
-          camPunch();
+      function audioBaseGlow() {
+        const R = Math.max(0, Math.min(1, (Number(s.reactivity) || 0) / 100));
+        const scn = CoreRef.sceneFor ? CoreRef.sceneFor(currentSec && currentSec.type) : null;
+        const heat = Math.min(1, audio.dist * 1.6);
+        const chorus = currentSec && currentSec.type === "chorus" ? 0.12 : 0;
+        const brk = lineText ? 0 : -0.05;
+        const lm = scn ? scn.light : 1;
+        return Math.min(
+          1,
+          Math.max(0.06, (0.18 + audio.low * audio.low * 0.35 * R + heat * 0.3 * R + chorus * R + brk) * lm)
+        );
+      }
+
+      function unitPulse(kf, duration, easing) {
+        for (const u of units) {
+          if (!u.el || u.el.style.visibility === "hidden") continue;
+          try {
+            u.el.animate(kf, { duration, easing: easing || "cubic-bezier(.2,.8,.3,1)" });
+          } catch {}
         }
       }
 
-      function pulseGlow(strength) {
-        if (reduced || s.lowPower || s.reactivity <= 0) return;
-        const k = (Number(s.reactivity) || 60) / 100;
+      function pulseGlow(peak, duration, scale) {
+        if (reduced || s.lowPower || !s.glow || s.reactivity <= 0) return;
+        const fromScale = scale ? 1.9 : 1;
         try {
           glow.animate(
             [
-              { transform: "translate(-50%, -50%) scale(1)", opacity: 0.3 },
-              { transform: `translate(-50%, -50%) scale(${1 + 0.18 * strength * k})`, opacity: 0.65 },
-              { transform: "translate(-50%, -50%) scale(1)", opacity: 0.3 },
+              { transform: `translate(-50%, -50%) scale(${fromScale})`, opacity: Math.min(1, peak) },
+              { transform: `translate(-50%, -50%) scale(${scale ? 1 : 1.08})`, opacity: audioBaseGlow() },
             ],
-            { duration: 520, easing: "cubic-bezier(.2,.8,.3,1)" }
+            { duration: duration || 260, easing: "cubic-bezier(.2,.7,.3,1)" }
           );
-        } catch {
-          /* optional */
+        } catch {}
+      }
+
+      function runAudioEvents(now) {
+        if (reduced || s.lowPower || s.reactivity <= 0) return;
+        const R = Math.max(0, Math.min(1, (Number(s.reactivity) || 0) / 100));
+        if (audio.evKick) {
+          const k = audio.evKick;
+          audio.evKick = 0;
+          pulseGlow(audioBaseGlow() + (0.25 + 0.35 * k) * R, 260);
+          unitPulse([{ scale: 1 + 0.03 * R * (0.5 + k) }, { scale: 1 }], 190);
+          camPunch();
         }
+        if (audio.evDrop) {
+          audio.evDrop = 0;
+          if (s.flashes !== false) pulseGlow(1, 900, true);
+          unitPulse([{ scale: 1 + 0.07 * R }, { scale: 1 }], 420, "cubic-bezier(.2,1.4,.4,1)");
+          camShake();
+        }
+        if (
+          audio.dist > 0.18 &&
+          s.flashes !== false &&
+          audio.shimAt &&
+          now - audio.shimAt > 520
+        ) {
+          audio.shimAt = now;
+          unitPulse([{ scale: 1 }, { scale: 1 + 0.012 * R }, { scale: 1 }], 500, "ease-in-out");
+        }
+        if (audio.dist > 0.18 && s.flashes !== false) {
+          if (!audio.shimAt) audio.shimAt = now;
+        } else {
+          audio.shimAt = 0;
+        }
+      }
+
+      function aimLight(el) {
+        if (!el || reduced || !s.glow) return;
+        try {
+          const r = el.getBoundingClientRect();
+          const b = stage.getBoundingClientRect();
+          if (!r.width || !b.width) return;
+          glow.style.left = `${(r.left + r.width / 2 - b.left).toFixed(1)}px`;
+          glow.style.top = `${(r.top + r.height / 2 - b.top).toFixed(1)}px`;
+        } catch {}
+      }
+
+      function updateAudioVisuals(now) {
+        if (root.classList.contains("lc-degraded")) return;
+        if (!s.glow) {
+          glow.style.opacity = "0";
+          bg.style.opacity = "";
+          return;
+        }
+        const R = Math.max(0, Math.min(1, (Number(s.reactivity) || 0) / 100));
+        if (!R || !track || !track.playing) {
+          glow.style.opacity = "0";
+          bg.style.opacity = "";
+          return;
+        }
+        glow.style.opacity = String(audioBaseGlow());
+        const scn = CoreRef.sceneFor ? CoreRef.sceneFor(currentSec && currentSec.type) : null;
+        const heat = Math.min(1, audio.dist * 1.6);
+        bg.style.opacity = String(
+          Math.min(1, (0.42 + audio.low * 0.25 * R + heat * 0.2 * R) * (scn ? scn.bg : 1))
+        );
+        const glowEm = (Math.round((0.08 + audio.vocal * 0.22 * R) / 0.04) * 0.04).toFixed(2);
+        root.style.setProperty("--lc-glow", `${glowEm}em`);
+      }
+
+      function onSpectrum(payload) {
+        if (!payload) return;
+        const raw = Array.isArray(payload.bands) ? payload.bands : [];
+        const a = new Array(64).fill(0);
+        if (raw.length) {
+          for (let k = 0; k < 64; k++) {
+            const v = Number(raw[k % raw.length]) || 0;
+            a[k] = v > 0 && v < 50 ? v : 0;
+          }
+        } else {
+          const low = Math.max(0, Number(payload.low) || 0);
+          const mid = Math.max(0, Number(payload.mid) || 0);
+          const high = Math.max(0, Number(payload.high) || 0);
+          for (let k = 0; k < 64; k++) a[k] = k < 8 ? low : k < 36 ? mid : high;
+        }
+        const band = (lo, hi) => {
+          let v = 0;
+          for (let k = lo; k < hi; k++) v += a[k];
+          return v / Math.max(1, hi - lo);
+        };
+        const rl = band(0, 5);
+        const rm = band(8, 30);
+        const rh = band(36, 63);
+        const rt = band(0, 63);
+        const now = performance.now();
+        const dk = track && track.playing ? 1 : 0;
+        const P = audio.pk;
+        P.l = Math.max(P.l * (1 - 0.004 * dk), rl);
+        P.m = Math.max(P.m * (1 - 0.004 * dk), rm);
+        P.h = Math.max(P.h * (1 - 0.004 * dk), rh);
+        P.t = Math.max(P.t * (1 - 0.002 * dk), rt);
+        const quiet = P.t < 0.0015;
+        const low = quiet ? 0 : rl / Math.max(P.l, 0.0015);
+        const mid = quiet ? 0 : rm / Math.max(P.m, 0.0015);
+        const high = quiet ? 0 : rh / Math.max(P.h, 0.0015);
+        const tot = quiet ? 0 : rt / Math.max(P.t, 0.0015);
+        audio.low = low;
+        audio.mid = mid;
+        audio.high = high;
+        audio.tot = tot;
+        audio.rms = Math.max(0, Number(payload.rms) || 0);
+        audio.avg = audio.avg ? audio.avg * 0.92 + tot * 0.08 : tot;
+
+        let lg = 0;
+        let ar = 0;
+        let n = 0;
+        const eps = Math.max(P.t * 0.02, 1e-5);
+        for (let k = 4; k < 60; k++) {
+          const v = a[k] + eps;
+          lg += Math.log(v);
+          ar += v;
+          n++;
+        }
+        const flat = n ? Math.exp(lg / n) / (ar / n) : 0;
+        audio.flat = audio.flat * 0.8 + flat * 0.2;
+        audio.flatA = (audio.flatA == null ? flat : audio.flatA) * 0.995 + flat * 0.005;
+
+        if (low > audio.lowA * 1.3 + 0.08 && low > 0.45 && now - audio.lastKick > 160) {
+          audio.evKick = Math.min(1, (low - audio.lowA) * 1.8);
+          audio.lastKick = now;
+        }
+        if (high > audio.highA * 1.4 + 0.06 && high > 0.35 && now - audio.lastHat > 110) {
+          audio.evHat = 1;
+          audio.lastHat = now;
+        }
+        if (
+          tot > audio.totSlow * 1.9 &&
+          audio.totSlow < 0.4 &&
+          tot > 0.7 &&
+          now - audio.lastDrop > 4000
+        ) {
+          audio.evDrop = 1;
+          audio.lastDrop = now;
+        }
+        audio.lowA = audio.lowA * 0.9 + low * 0.1;
+        audio.highA = audio.highA * 0.85 + high * 0.15;
+        audio.totSlow = audio.totSlow * 0.985 + tot * 0.015;
+        audio.dist = audio.dist * 0.9 + (audio.flat > audio.flatA + 0.08 && tot > 0.55 ? 0.1 : 0);
+        audio.vocal = audio.vocal * 0.92 + Math.min(1, mid / Math.max(0.15, (low + high) * 0.6)) * 0.08;
+        if (track && track.playing) {
+          audio.e3 = (audio.e3 == null ? tot : audio.e3) * 0.985 + tot * 0.015;
+          audio.eSong = (audio.eSong == null ? tot : audio.eSong) * 0.999 + tot * 0.001;
+          audio.secE = Math.max(0, Math.min(1, 0.5 + (audio.e3 - audio.eSong) * 2.2));
+        }
+        root.style.setProperty("--lc-bass", String(low));
+        runAudioEvents(now);
       }
 
       function startAudio() {

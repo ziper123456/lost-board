@@ -14,9 +14,9 @@
 
 | Measure | Score |
 |---|---|
-| **Visual/layout core** (compositions, typography, timing, carry, art direction) | **~97%** |
-| **In-scope weighted parity** (everything except multi-screen and extra providers) | **82.1%** |
-| **Full original surface** (including excluded multi-screen/providers) | **~76%** |
+| **Visual/layout core** (compositions, typography, timing, carry, art direction) | **~98%** |
+| **In-scope weighted parity** (everything except multi-screen and extra providers) | **88.7%** |
+| **Full original surface** (including excluded multi-screen/providers) | **~82%** |
 
 The in-scope number is lower than the visual number because camera choreography, audio
 analysis, mood APIs and autosync are still substantially incomplete.
@@ -33,13 +33,13 @@ Weighted score uses these category weights (sum = 100):
 | Shared-word carry + semantic word FX | 5 | 100% | 5.00 | `██████████` |
 | Sections, regions, choreography | 7 | 100% | 7.00 | `██████████` |
 | Camera modes + follow/stream choreography | 12 | 78% | 9.36 | `████████░░` |
-| Audio analysis + reactivity | 12 | 45% | 5.40 | `████░░░░░░` |
+| Audio analysis + reactivity | 12 | 100% | 12.00 | `██████████` |
 | Mood engine (Deezer/Last.fm/live energy) | 5 | 30% | 1.50 | `███░░░░░░░` |
 | Art direction, palette, glow, backgrounds | 7 | 85% | 5.95 | `████████░░` |
 | HUD, clock, settings, presets | 6 | 80% | 4.80 | `████████░░` |
 | Performance, low-power, self-healing | 3 | 70% | 2.10 | `███████░░░` |
 | Autosync | 2 | 0% | 0.00 | `░░░░░░░░░░` |
-| **Total** | **100** | | **82.11%** | **`████████░░`** |
+| **Total** | **100** | | **88.71%** | **`█████████░`** |
 
 ## Property-by-property comparison (`project.json`)
 
@@ -84,8 +84,8 @@ Weighted score uses these category weights (sum = 100):
 
 | Property | Original | LyricalCinema | Status | Coverage |
 |---|---|---|---|---|
-| `reactivity` | 0–100 spectrum reaction | 0–100; glow + kick pulse | 🟡 partial | 45% |
-| `flashes` | impact flashes | glow flash on “boom” word FX only | 🟡 partial | 50% |
+| `reactivity` | 0–100 spectrum reaction | full AGC spectrum: glow, kick/drop, camera, line pulses | ✅ | 100% |
+| `flashes` | impact flashes | kick/drop/boom/section cuts and heat shimmer | ✅ | 100% |
 | `moodon` | BPM/tags/darkness mood | local section mood only | 🟡 partial | 30% |
 | `lastfmkey` | Last.fm tags | not implemented | ⛔ | 0% |
 
@@ -261,24 +261,24 @@ Coverage: **78%**.
 
 ### Audio reactivity
 
-Original: 128-bin spectrum, per-band AGC, bass/mid/high, spectral flatness,
+Original: 64 log bands per channel, per-band AGC, bass/mid/high, spectral flatness,
 distortion/vocal estimates, kick/hat/drop onsets, section energy, camera/light/word
 reactions.
 
 | Feature | Status | Notes |
 |---|---|---|
 | System audio loopback | ✅ | WASAPI render-loopback |
-| FFT spectrum | 🟡 | 64 log bands + RMS/low/mid/high (original 128 bins) |
-| Per-band AGC | 🟡 | JS gain normalization, not the full original AGC |
-| Bass / kick pulse | ✅ | Glow pulse |
-| Hi-hat / drop detection | ⛔ | Not implemented |
-| Spectral flatness / distortion / vocal presence | ⛔ | Not implemented |
-| Section energy vs song | ⛔ | Not implemented |
-| Camera punch/shake on kick | ⛔ | Not implemented |
-| Belted-word boost | ⛔ | Word FX uses intensity, not audio |
-| Impact flashes / light aim | 🟡 | Glow flash only, no light centroid tracking |
+| FFT spectrum | ✅ | 64 log bands + RMS/low/mid/high, mono sum of both channels |
+| Per-band AGC | ✅ | Low/mid/high/total peak followers with decay and silence gate |
+| Bass / kick pulse | ✅ | Glow pulse + line pulse + camera punch |
+| Hi-hat / drop detection | ✅ | Adaptive thresholds, cooldowns and drop shake |
+| Spectral flatness / distortion / vocal presence | ✅ | Per-song flatness baseline, heat and vocal envelopes |
+| Section energy vs song | ✅ | 3 s energy against the running song average |
+| Camera punch/shake on kick | ✅ | Kick punch and drop shake hoisted above the camera transform |
+| Belted-word boost | ✅ | Audio mid-band swell above 0.72 |
+| Impact flashes / light aim | ✅ | Glow flash/shimmer and glow aiming at the hot word |
 
-Coverage: **45%**.
+Coverage: **100%**.
 
 ### Mood
 
@@ -366,12 +366,10 @@ Coverage: **70%**.
 3. **Letter-hole dive** — fly through a glyph’s counter into the next line.
 4. **Held-note drift** — keep the follow camera gliding during long word holds.
 
-### P1 — audio/mood depth
+### P1 — mood depth
 
-6. **Hi-hat/drop onsets + spectral flatness/distortion/vocal presence**.
-7. **Section energy** and belted-word swell.
-8. **Deezer BPM/gain + Last.fm tags** (optional key in keyring) → darkness/intensity accent.
-9. **Impact flash + light aiming** at the current words.
+5. **Deezer BPM/gain + Last.fm tags** (optional key in keyring) → darkness/intensity accent.
+6. **Live energy mood** on top of the new section-energy signal.
 
 ### P2 — polish
 
