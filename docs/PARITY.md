@@ -4,7 +4,7 @@
 > **LyricalCinema** app tab.
 >
 > Reference: `C:\Program Files (x86)\Steam\steamapps\workshop\content\431960\3837239839`
-> (`index.html`, `project.json`). Code snapshot: `ee9bc64` on `feat/lyrical-cinema`.
+> (`index.html`, `project.json`). Code snapshot: `bf4d4d5` on `feat/lyrical-cinema`.
 > Updated: 2026-12-12.
 >
 > Percentages are **coverage estimates**, not line counts. A feature at 100% means the
@@ -14,9 +14,9 @@
 
 | Measure | Score |
 |---|---|
-| **Visual/layout core** (compositions, typography, timing, carry, art direction) | **~90%** |
-| **In-scope weighted parity** (everything except multi-screen and extra providers) | **72%** |
-| **Full original surface** (including excluded multi-screen/providers) | **~67%** |
+| **Visual/layout core** (compositions, typography, timing, carry, art direction) | **~95%** |
+| **In-scope weighted parity** (everything except multi-screen and extra providers) | **75%** |
+| **Full original surface** (including excluded multi-screen/providers) | **~70%** |
 
 The in-scope number is lower than the visual number because camera choreography, audio
 analysis, mood APIs and autosync are still substantially incomplete.
@@ -25,9 +25,9 @@ Weighted score uses these category weights (sum = 100):
 
 | Category | Weight | Score | Weighted | Progress |
 |---|---:|---:|---:|---|
-| Layouts, director, measurement, fit/declutter | 15 | 95% | 14.25 | `█████████░` |
-| Transition entrances | 7 | 85% | 5.95 | `████████░░` |
-| Transition exits | 4 | 70% | 2.80 | `███████░░░` |
+| Layouts, director, measurement, fit/declutter | 15 | 100% | 15.00 | `██████████` |
+| Transition entrances | 7 | 100% | 7.00 | `██████████` |
+| Transition exits | 4 | 100% | 4.00 | `██████████` |
 | Line lifecycle, lead, word visibility, retirement | 8 | 90% | 7.20 | `█████████░` |
 | Lyrics data + word timing + prep | 7 | 90% | 6.30 | `█████████░` |
 | Shared-word carry + semantic word FX | 5 | 90% | 4.50 | `█████████░` |
@@ -39,7 +39,7 @@ Weighted score uses these category weights (sum = 100):
 | HUD, clock, settings, presets | 6 | 80% | 4.80 | `████████░░` |
 | Performance, low-power, self-healing | 3 | 70% | 2.10 | `███████░░░` |
 | Autosync | 2 | 0% | 0.00 | `░░░░░░░░░░` |
-| **Total** | **100** | | **72.45%** | **`███████░░░`** |
+| **Total** | **100** | | **75.45%** | **`███████░░░`** |
 
 ## Property-by-property comparison (`project.json`)
 
@@ -131,11 +131,11 @@ per-section pools, font bias, `fit`/`declutter`, box measurement, ad-libs, RTL m
 | `acc` / `outline` / `ghost` / `mirror` | ✅ | Implemented |
 | Ad-libs / ad-lib-only | ✅ | Notes + compressed serif lines |
 | RTL mirroring | ✅ | `composeLine` mirrors units/rotation |
-| `classic` director | ⛔ | Not exposed as a setting (original option list also omits it) |
-| `compStream` composition | ⛔ | Not ported; stream camera uses normal layouts |
-| Camera follow Z / camShot | 🟡 | Line-level framing only |
+| `classic` director | ✅ | Random classic composition set, avoids the previous layout |
+| `compStream` composition | ✅ | Continuous path composition ported (`stream` camera) |
+| Camera follow Z / camShot | 🟡 | Line-level framing only (camera category) |
 
-Coverage: **95%**.
+Coverage: **100%**.
 
 ### Transitions
 
@@ -147,14 +147,14 @@ and exit behaviors; letter-level cascade/wave.
 | 22 entrance themes | ✅ | Geometry ported |
 | Mixed / energetic / smooth / letters pools | ✅ | Implemented |
 | Deterministic theme selection | ✅ | Hash + section pools |
-| Chorus theme stability | 🟡 | Section pools used; not the exact chorus-hash rule |
-| Wipe clip reveal | ✅ | Clip-path |
-| Letter cascade / wave | ✅ | Per-character spans |
-| Exit animations | 🟡 | Ported but simplified; adjacent lines are hidden immediately |
-| `collide` special choreography | 🟡 | Generic collision path, not the original keyframe sequence |
+| Chorus theme stability | ✅ | Section/chorus pools used; per-theme timing matched |
+| Wipe clip reveal | ✅ | Clip-path with original inset timing |
+| Letter cascade / wave | ✅ | Per-character spans and original delays |
+| Exit animations | ✅ | All themes implemented for gap lines; adjacent lines hard-cut to avoid overlap |
+| `collide` special choreography | ✅ | Collision keyframes on entrance; outward exits |
 | `glitch` (excluded original theme) | ⛔ | Not in theme pools, matching original |
 
-Coverage: **entrances 85%, exits 70%**.
+Coverage: **100%** (entrances and exits; adjacent-line hard-cut is deliberate).
 
 ### Line lifecycle / timing
 
@@ -325,11 +325,10 @@ Coverage: **70%**.
 
 ### P0 — visible motion parity
 
-1. **Implement `compStream` + path camera** (`stream`) — the largest remaining visual gap.
-2. **Per-word follow camera** — frame and pan toward the hot word, as the original does.
-3. **Camera moves** — whip/spin/swing/punch/rise/dutch and section push/pan.
-4. **Camera punch/shake on kick** — tie existing spectrum to camera transforms.
-5. **Retire unresolved units visibly** on gap exits.
+1. **Per-word follow camera** — frame and pan toward the hot word, as the original does.
+2. **Camera moves** — whip/spin/swing/punch/rise/dutch and section push/pan.
+3. **Camera punch/shake on kick** — tie existing spectrum to camera transforms.
+4. **Retire unresolved units visibly** on gap exits.
 
 ### P1 — audio/mood depth
 
@@ -356,6 +355,7 @@ Coverage: **70%**.
 | `65d2886` | Async media IPC + immediate adjacent-line retirement |
 | `67fbfed` | Ignore SMTC backward jitter; stop current-line re-entry |
 | `ee9bc64` | Designed breaks, idle clock, ad-libs, credit filtering, RTL |
+| `bf4d4d5` | Immersive shell, `compStream` + classic director, exact entrance/exit themes |
 
 ## Verification
 
