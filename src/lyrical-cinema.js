@@ -196,6 +196,8 @@
       let wordSpans = [];
       let lastHot = null;
       let lastAimAt = 0;
+      let lastDiveAt = -99999;
+      let pendingDive = null;
       let currentSec = null;
       let lastSecKey = "";
       let lastLayout = "";
@@ -224,6 +226,13 @@
       let camLastDir = null;
       let camHoldTimer = 0;
       const streamLive = [];
+      const canvasLive = [];
+      let canvasLastIdx = -9;
+      let canvasLimit = 0;
+      let canvasDir = null;
+      let canvasParks = 0;
+      let canvasClears = 0;
+      const canvasTrace = [];
       const audio = {
         low: 0,
         mid: 0,
@@ -667,6 +676,71 @@
         return { first: list.length ? list[0].geo : null, last: list.length ? list[list.length - 1].geo : null };
       }
 
+      function clearCanvas(delay) {
+        if (canvasLive.length) canvasClears++;
+        while (canvasLive.length) {
+          const item = canvasLive.pop();
+          const el = item.el;
+          el.style.transition = `opacity ${delay == null ? 0.35 : delay}s ease`;
+          el.style.opacity = "0";
+          setTimeout(() => el.remove(), (delay == null ? 350 : delay * 1000) + 80);
+        }
+        canvasLastIdx = -9;
+        canvasLimit = 0;
+      }
+
+      function parkCanvas(el) {
+        if (!el) return;
+        canvasParks++;
+        canvasLive.push({ el, tx: 0, ty: 0 });
+        while (canvasLive.length > 3) {
+          const old = canvasLive.shift();
+          old.el.style.opacity = "0";
+          setTimeout(() => old.el.remove(), 500);
+        }
+      }
+
+      function arrangeCanvas(prev, next, W, H) {
+        if (!canvasLive.length) return;
+        const dx = (next.tx || 0) - (prev.tx || 0);
+        const dy = (next.ty || 0) - (prev.ty || 0);
+        const z = Math.max(0.2, next.scale || 1);
+        const count = canvasLive.length;
+        canvasLive.forEach((item, i) => {
+          const age = count - i;
+          const scale = age === 1 ? 0.62 : 0.45;
+          const op = age === 1 ? 0.22 : 0.08;
+          item.tx -= dx / z;
+          item.ty -= dy / z;
+          const el = item.el;
+          el.style.transformOrigin = "50% 50%";
+          el.style.transition = "translate 0.75s cubic-bezier(.33,0,.2,1), scale 0.75s cubic-bezier(.33,0,.2,1), opacity 0.8s ease";
+          el.style.translate = `${item.tx.toFixed(1)}px ${item.ty.toFixed(1)}px`;
+          el.style.scale = String(scale);
+          el.style.opacity = String(op);
+        });
+        // Push the oldest parked line clear of the incoming line.
+        if (lineEl && canvasLive.length) {
+          const newRect = lineEl.getBoundingClientRect();
+          for (const item of canvasLive) {
+            const r = item.el.getBoundingClientRect();
+            if (!r.width || !newRect.width) continue;
+            const overlap =
+              r.left < newRect.right && r.right > newRect.left && r.top < newRect.bottom && r.bottom > newRect.top;
+            if (!overlap) continue;
+            const dirX = canvasDir ? canvasDir[0] : 1;
+            const dirY = canvasDir ? canvasDir[1] : 0;
+            for (let k = 0; k < 12; k++) {
+              item.tx += (dirX * W * 0.035) / z;
+              item.ty += (dirY * H * 0.03) / z;
+              item.el.style.translate = `${item.tx.toFixed(1)}px ${item.ty.toFixed(1)}px`;
+              const nr = item.el.getBoundingClientRect();
+              if (!(nr.left < newRect.right && nr.right > newRect.left && nr.top < newRect.bottom && nr.bottom > newRect.top)) break;
+            }
+          }
+        }
+      }
+
       function travelFor(seed) {
         const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7]];
         const d = dirs[CoreRef.hashStr(String(seed)) % dirs.length];
@@ -892,14 +966,17 @@
           if (!picked || !box) {
             camFollow = false;
             camTravel = null;
+            if (canvasLive.length) clearCanvas(0.35);
             setCamera(0, 0, 1, true);
             return;
           }
+          const prevCam = { ...camBase };
           const maxScale = 1 + (Math.max(0, Math.min(100, Number(s.cameraAmount) || 50)) / 100) * 0.85;
           const Z = Math.min(maxScale, (W * 0.8) / Math.max(1, box.bw), (H * 0.62) / Math.max(1, box.bh));
           if (Z < 1.3) {
             camFollow = false;
             camTravel = null;
+            if (canvasLive.length) clearCanvas(0.35);
             setCamera(0, 0, 1, true);
             return;
           }
@@ -928,6 +1005,11 @@
           } else {
             setCamera(target.tx, target.ty, Z, false, 550);
           }
+          const finalCam =
+            camShot === "dolly" && fl.last
+              ? { tx: W / 2 - fl.last.x * Z, ty: H / 2 - fl.last.y * Z, scale: Z }
+              : { ...target, scale: Z };
+          arrangeCanvas(prevCam, finalCam, W, H);
           return;
         }
         if (mode === "stream") {
@@ -958,6 +1040,198 @@
         }
         camFollow = false;
         setCamera(0, 0, 1, true);
+      }
+
+      function counterOfText(text, cs, width, height) {
+        const fs = parseFloat(cs.fontSize) || 48;
+        const k = Math.min(3, 140 / Math.max(1, height));
+        const cw = Math.ceil(width * k) + 8;
+        const ch = Math.ceil(height * k) + 8;
+        const cv = document.createElement("canvas");
+        cv.width = Math.max(2, cw);
+        cv.height = Math.max(2, ch);
+        const x = cv.getContext("2d", { willReadFrequently: true });
+        if (!x) return null;
+        x.font = `${cs.fontStyle} ${cs.fontWeight} ${fs * k}px ${cs.fontFamily}`;
+        const m = x.measureText(text);
+        const ascent = m.fontBoundingBoxAscent || fs * k * 0.8;
+        x.fillStyle = "#000";
+        x.textBaseline = "alphabetic";
+        x.fillText(text, 4, 4 + ascent);
+        const data = x.getImageData(0, 0, cv.width, cv.height).data;
+        const N = cv.width * cv.height;
+        const lab = new Int32Array(N);
+        for (let i = 0; i < N; i++) lab[i] = data[i * 4 + 3] > 110 ? -1 : 0;
+        const fill = (s0, id) => {
+          const st = [s0];
+          lab[s0] = id;
+          let n = 0;
+          let sx = 0;
+          let sy = 0;
+          let x0 = 1e9;
+          let y0 = 1e9;
+          let x1 = -1;
+          let y1 = -1;
+          while (st.length) {
+            const p = st.pop();
+            const px = p % cv.width;
+            const py = (p / cv.width) | 0;
+            n++;
+            sx += px;
+            sy += py;
+            if (px < x0) x0 = px;
+            if (px > x1) x1 = px;
+            if (py < y0) y0 = py;
+            if (py > y1) y1 = py;
+            for (const q of [
+              px > 0 ? p - 1 : -1,
+              px < cv.width - 1 ? p + 1 : -1,
+              py > 0 ? p - cv.width : -1,
+              py < cv.height - 1 ? p + cv.width : -1,
+            ]) {
+              if (q >= 0 && lab[q] === 0) {
+                lab[q] = id;
+                st.push(q);
+              }
+            }
+          }
+          return { n, sx, sy, bw: x1 - x0 + 1, bh: y1 - y0 + 1 };
+        };
+        fill(0, 1);
+        let best = null;
+        let id = 2;
+        for (let i = 0; i < N; i++) {
+          if (lab[i] === 0) {
+            const r = fill(i, id++);
+            if (r.n > 40 && (!best || r.n > best.n)) best = r;
+          }
+        }
+        if (!best) return null;
+        const round = best.n / (best.bw * best.bh);
+        const aspect = Math.min(best.bw, best.bh) / Math.max(best.bw, best.bh);
+        if (round < 0.6 || aspect < 0.45) return null;
+        return {
+          fx: (best.sx / best.n - 4) / k / Math.max(1, width),
+          fy: (best.sy / best.n - 4) / k / Math.max(1, height),
+          r: (Math.min(best.bw, best.bh) * 0.45) / k,
+        };
+      }
+
+      function diveCandidate(recs) {
+        const stageRect = stage.getBoundingClientRect();
+        const cands = recs
+          .filter((u) => !u.deco && u.on && u.geo && u.el && u.el.style.visibility !== "hidden" && Math.abs(u.geo.r || 0) < 8)
+          .sort((a, b) => b.geo.fs - a.geo.fs)
+          .slice(0, 4);
+        for (const u of cands) {
+          const text = (u.el.textContent || "").trim();
+          if (!text || text.length > 16 || !/[OoAaRrPpBbDdQqegG04689@&]/.test(text)) continue;
+          const el = u.el;
+          const rect = el.getBoundingClientRect();
+          if (!rect.width || !rect.height) continue;
+          if (rect.right < stageRect.left || rect.left > stageRect.right || rect.bottom < stageRect.top || rect.top > stageRect.bottom) continue;
+          const cs = getComputedStyle(el);
+          const measured = (() => {
+            const cv = document.createElement("canvas").getContext("2d");
+            if (!cv) return rect.width;
+            cv.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+            return cv.measureText(text).width || rect.width;
+          })();
+          const co = counterOfText(text, cs, measured, rect.height);
+          if (!co) continue;
+          const ratio = rect.width / Math.max(1, measured);
+          const cx = rect.left - stageRect.left + co.fx * rect.width;
+          const cy = rect.top - stageRect.top + co.fy * rect.height;
+          const r0 = Math.max(2, co.r * ratio);
+          const far = Math.max(
+            Math.hypot(cx, cy),
+            Math.hypot(stageRect.width - cx, cy),
+            Math.hypot(cx, stageRect.height - cy),
+            Math.hypot(stageRect.width - cx, stageRect.height - cy)
+          );
+          const Z = Math.min(140, (far / r0) * 2.2);
+          if (Z < 4) continue;
+          return { cx, cy, r0, Z, el, far };
+        }
+        return null;
+      }
+
+      function maybeDive(outgoing, recs, line, prev, index) {
+        if (!outgoing || !recs.length || lineCamMode !== "follow" || !camOn()) return null;
+        if (s.lowPower || reduced || !unitAreOn(recs)) return null;
+        const prevSecKey = prev && prev.sec ? `${prev.sec.type}${prev.sec.num}` : "";
+        const secKey = line.sec ? `${line.sec.type}${line.sec.num}` : "";
+        const newSec = !!prev && prevSecKey !== secKey;
+        const intoBig = !!line.sec && (line.sec.type === "chorus" || line.sec.type === "bridge");
+        const breath = !!prev && (Number(line.t_ms) || 0) - (Number(prev.t_ms) || 0) >= 2600;
+        if (!(newSec && intoBig) && !(breath && !line.sec)) return null;
+        if ((Number(line.t_ms) || 0) - lastDiveAt < 45000) return null;
+        if (CoreRef.hashStr(String(line.text || "") + "|dive" + index) % 100 >= 60) return null;
+        return diveCandidate(recs);
+      }
+
+      function unitAreOn(recs) {
+        return recs.some((u) => u.on && !u.deco);
+      }
+
+      function runDive(outgoing, recs, dive) {
+        const dur = 1000;
+        const E = Math.min(6, dive.Z);
+        try {
+          outgoing.style.zIndex = "4";
+          outgoing.style.transformOrigin = `${((dive.cx - camBase.tx) / camZ).toFixed(1)}px ${((dive.cy - camBase.ty) / camZ).toFixed(1)}px`;
+          outgoing.animate([{ transform: "scale(1)" }, { transform: `scale(${E.toFixed(2)})` }], {
+            duration: dur,
+            easing: "cubic-bezier(.4,0,.2,1)",
+            fill: "forwards",
+          });
+          for (const u of recs) {
+            if (u.el === dive.el) continue;
+            u.el.animate(
+              [
+                { opacity: 1 },
+                { opacity: 1, offset: 0.3 },
+                { opacity: 0, offset: 0.68 },
+                { opacity: 0 },
+              ],
+              { duration: dur, easing: "cubic-bezier(.4,0,.2,1)", fill: "forwards" }
+            );
+          }
+          dive.el.animate([{ scale: 1 }, { scale: Math.min(24, dive.Z / E) }], {
+            duration: dur,
+            easing: "cubic-bezier(.4,0,.2,1)",
+            fill: "forwards",
+          });
+        } catch {}
+        setTimeout(() => outgoing.remove(), dur + 80);
+      }
+
+      function applyDiveReveal() {
+        if (!pendingDive || !lineEl) {
+          pendingDive = null;
+          return;
+        }
+        const d = pendingDive;
+        pendingDive = null;
+        const lx = (d.cx - camBase.tx) / camZ;
+        const ly = (d.cy - camBase.ty) / camZ;
+        const r0 = Math.max(1, d.r0 / camZ);
+        const far = Math.max(1, d.far / camZ);
+        try {
+          lineEl.style.clipPath = `circle(${r0.toFixed(1)}px at ${lx.toFixed(1)}px ${ly.toFixed(1)}px)`;
+          const a = lineEl.animate(
+            [
+              { clipPath: `circle(${r0.toFixed(1)}px at ${lx.toFixed(1)}px ${ly.toFixed(1)}px)` },
+              { clipPath: `circle(${far.toFixed(1)}px at ${lx.toFixed(1)}px ${ly.toFixed(1)}px)` },
+            ],
+            { duration: 1000, easing: "cubic-bezier(.4,0,.2,1)" }
+          );
+          a.onfinish = () => {
+            lineEl.style.clipPath = "";
+          };
+        } catch {
+          lineEl.style.clipPath = "";
+        }
       }
 
       function entryLeadFor(el, fallback) {
@@ -1144,7 +1418,62 @@
           }
         } else {
           if (streamLive.length) clearStream(0.35);
-          if (outgoing) {
+          const prevSecKey = prev && prev.sec ? `${prev.sec.type}${prev.sec.num}` : "";
+          const secKey = line.sec ? `${line.sec.type}${line.sec.num}` : "";
+          const canvasOk =
+            lineCamMode === "follow" &&
+            !!outgoing &&
+            prevCamMode === "follow" &&
+            !gapBefore &&
+            !!prev &&
+            lineStart - Number(prev.t_ms || 0) <= 4200 &&
+            prevSecKey === secKey &&
+            !s.lowPower &&
+            !reduced;
+          canvasTrace.push({
+            index,
+            mode: lineCamMode,
+            prevMode: prevCamMode,
+            out: !!outgoing,
+            gapBefore,
+            sec: prevSecKey + "/" + secKey,
+            last: canvasLastIdx,
+            limit: canvasLimit,
+            live: canvasLive.length,
+            ok: canvasOk,
+          });
+          if (canvasTrace.length > 20) canvasTrace.shift();
+          let kept = false;
+          if (lineCamMode === "follow") {
+            if (canvasOk && canvasLastIdx === index - 1 && canvasLive.length < canvasLimit) {
+              const dirs = [[1, 0], [0, 1], [-1, 0], [0.8, 0.8], [-0.8, 0.8], [0.8, -0.8], [0, -1]];
+              const h = CoreRef.hashStr((text || "") + "|dir" + index);
+              let d = dirs[h % dirs.length];
+              if (canvasDir && d[0] === -canvasDir[0] && d[1] === -canvasDir[1]) d = dirs[(h + 1) % dirs.length];
+              canvasDir = d;
+              parkCanvas(outgoing);
+              kept = true;
+            } else {
+              if (canvasLive.length) clearCanvas(0.35);
+              const seqOk = !gapBefore && (!prev || lineStart - Number(prev.t_ms || 0) <= 4200);
+              if (seqOk) canvasLimit = 2 + (CoreRef.hashStr((text || "") + "|cv") % 4);
+            }
+            canvasLastIdx = index;
+          } else {
+            if (canvasLive.length) clearCanvas(0.35);
+            canvasLastIdx = -9;
+          }
+          let dove = false;
+          if (!kept && outgoing && lineCamMode === "follow") {
+            const dive = maybeDive(outgoing, oldRecs, line, prev, index);
+            if (dive) {
+              pendingDive = dive;
+              runDive(outgoing, oldRecs, dive);
+              lastDiveAt = lineStart;
+              dove = true;
+            }
+          }
+          if (!kept && !dove && outgoing) {
             const adjacentGap = prev ? lineStart - Number(prev.t_ms || 0) : 99999;
             if (adjacentGap < 1500) {
               outgoing.style.transition = "opacity 0.12s ease";
@@ -1154,7 +1483,7 @@
               exitLine(outgoing, lineTheme, W, H, fast);
             }
           }
-          if (lineCamMode === "follow" && prevCamMode === "follow" && !gapBefore && lineDur > 0.8) {
+          if (lineCamMode === "follow" && prevCamMode === "follow" && !gapBefore && lineDur > 0.8 && !kept && !dove) {
             camTravel = travelFor(Number(prev.t_ms || 0));
           }
         }
@@ -1283,6 +1612,7 @@
         }
         lineIndex = index;
         applyCamera(W, H);
+        applyDiveReveal();
         lineIndex = index;
       }
 
@@ -1363,6 +1693,7 @@
 
       function clearStage() {
         clearStream(0.25);
+        clearCanvas(0.25);
         if (lineEl) {
           lineEl.remove();
           lineEl = null;
@@ -1632,6 +1963,23 @@
               kick: audio.evKick,
               drop: audio.evDrop,
             };
+          },
+          canvasState() {
+            return {
+              lastIdx: canvasLastIdx,
+              limit: canvasLimit,
+              parks: canvasParks,
+              clears: canvasClears,
+              trace: canvasTrace.slice(-6),
+              live: canvasLive.map((o) => ({ tx: o.tx, ty: o.ty, scale: o.el.style.scale, opacity: o.el.style.opacity })),
+            };
+          },
+          probeDive() {
+            const d = diveCandidate(units);
+            return d ? { ok: true, r0: d.r0, Z: d.Z } : { ok: false };
+          },
+          buildLine(i) {
+            buildLine(Number(i) || 0);
           },
           feedSpectrum(bands) {
             onSpectrum({ bands, rms: 0.2 });

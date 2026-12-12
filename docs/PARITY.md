@@ -15,7 +15,7 @@
 | Measure | Score |
 |---|---|
 | **Visual/layout core** (compositions, typography, timing, carry, art direction) | **~98%** |
-| **In-scope weighted parity** (everything except multi-screen and extra providers) | **89.3%** |
+| **In-scope weighted parity** (everything except multi-screen and extra providers) | **91.4%** |
 | **Full original surface** (including excluded multi-screen/providers) | **~82%** |
 
 The in-scope number is lower than the visual number because camera choreography, audio
@@ -32,14 +32,14 @@ Weighted score uses these category weights (sum = 100):
 | Lyrics data + word timing + prep | 7 | 100% | 7.00 | `██████████` |
 | Shared-word carry + semantic word FX | 5 | 100% | 5.00 | `██████████` |
 | Sections, regions, choreography | 7 | 100% | 7.00 | `██████████` |
-| Camera modes + follow/stream choreography | 12 | 83% | 9.96 | `████████░░` |
+| Camera modes + follow/stream choreography | 12 | 100% | 12.00 | `██████████` |
 | Audio analysis + reactivity | 12 | 100% | 12.00 | `██████████` |
 | Mood engine (Deezer/Last.fm/live energy) | 5 | 30% | 1.50 | `███░░░░░░░` |
 | Art direction, palette, glow, backgrounds | 7 | 85% | 5.95 | `████████░░` |
 | HUD, clock, settings, presets | 6 | 80% | 4.80 | `████████░░` |
 | Performance, low-power, self-healing | 3 | 70% | 2.10 | `███████░░░` |
 | Autosync | 2 | 0% | 0.00 | `░░░░░░░░░░` |
-| **Total** | **100** | | **89.31%** | **`█████████░`** |
+| **Total** | **100** | | **91.35%** | **`█████████░`** |
 
 ## Property-by-property comparison (`project.json`)
 
@@ -58,7 +58,7 @@ Weighted score uses these category weights (sum = 100):
 
 | Property | Original | LyricalCinema | Status | Coverage |
 |---|---|---|---|---|
-| `camera` | auto / follow / stream / tiktok / subtle / off | auto / follow / stream / vertical / subtle / off (+drift, shots, wheel) | ✅ | 83% |
+| `camera` | auto / follow / stream / tiktok / subtle / off | full set incl. canvas journey, letter dives, wheel, shots and beat gating | ✅ | 100% |
 | `camamount` | camera move strength | implemented | ✅ | 100% |
 
 ### Lyrics
@@ -246,7 +246,7 @@ section choreography.
 | Slow drift | ✅ | Extra mode |
 | Follow | ✅ | Per-word glide, crane/dolly/open shots, travel-in, Z gate |
 | Stream | ✅ | Path composition, stacked live lines, per-word framing, wheel rotation |
-| Vertical / tiktok | 🟡 | Line translates vertically; no full choreography |
+| Vertical / tiktok | ✅ | camEnter moves, word nudges and gated beat punch/shake |
 | Subtle | ✅ | Constant 1.025–1.05 scale |
 | Auto | ✅ | Follow/stream chosen by section, matching the original rule |
 | Section push/pan | ✅ | Section-indexed scale push and pan |
@@ -254,10 +254,10 @@ section choreography.
 | Whip / spin / swing / punch moves | ✅ | Full move set incl. rise/dutch/whipV |
 | Camera travel between lines | ✅ | Directional travel-in over 650 ms |
 | Held-note drift | ✅ | Gentle drift after 480 ms on holds over 1.1 s |
-| Canvas journey / camera dives | ⛔ | Not ported |
-| Letter-hole dive | ⛔ | Not ported |
+| Canvas journey / camera dives | ✅ | Lines park in a shared canvas; older lines shrink/fade/push; camera travels |
+| Letter-hole dive | ✅ | Canvas counter detection, outgoing scale-through and next-line clip reveal |
 
-Coverage: **83%**.
+Coverage: **100%**.
 
 ### Audio reactivity
 
@@ -361,20 +361,19 @@ Coverage: **70%**.
 
 ### P0 — visible motion parity
 
-1. **Canvas journey mode** — keep lines parked on a song canvas and travel the camera between them.
-2. **Letter-hole dive** — fly through a glyph’s counter into the next line.
+None. Camera, lifecycle, transitions, layouts and audio reactions are complete.
 
 ### P1 — mood depth
 
-5. **Deezer BPM/gain + Last.fm tags** (optional key in keyring) → darkness/intensity accent.
-6. **Live energy mood** on top of the new section-energy signal.
+1. **Deezer BPM/gain + Last.fm tags** (optional key in keyring) → darkness/intensity accent.
+2. **Live energy mood** on top of the new section-energy signal.
 
 ### P2 — polish
 
-10. Exact preset bundles and camera amount curve.
-11. Ticker / idempotent debug HUD / self-healing health loop.
-12. RTL edge cases, CJK tokenisation, credit/ad-lib edge cases.
-13. Multi-screen (only if the app-tab decision changes).
+3. Exact preset bundles and camera amount curve.
+4. Ticker / idempotent debug HUD / self-healing health loop.
+5. RTL edge cases, CJK tokenisation, credit/ad-lib edge cases.
+6. Multi-screen (only if the app-tab decision changes).
 
 ## Change log
 
