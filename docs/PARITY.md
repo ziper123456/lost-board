@@ -15,7 +15,7 @@
 | Measure | Score |
 |---|---|
 | **Visual/layout core** (compositions, typography, timing, carry, art direction) | **~98%** |
-| **In-scope weighted parity** (everything except multi-screen and extra providers) | **88.7%** |
+| **In-scope weighted parity** (everything except multi-screen and extra providers) | **89.3%** |
 | **Full original surface** (including excluded multi-screen/providers) | **~82%** |
 
 The in-scope number is lower than the visual number because camera choreography, audio
@@ -32,14 +32,14 @@ Weighted score uses these category weights (sum = 100):
 | Lyrics data + word timing + prep | 7 | 100% | 7.00 | `██████████` |
 | Shared-word carry + semantic word FX | 5 | 100% | 5.00 | `██████████` |
 | Sections, regions, choreography | 7 | 100% | 7.00 | `██████████` |
-| Camera modes + follow/stream choreography | 12 | 78% | 9.36 | `████████░░` |
+| Camera modes + follow/stream choreography | 12 | 83% | 9.96 | `████████░░` |
 | Audio analysis + reactivity | 12 | 100% | 12.00 | `██████████` |
 | Mood engine (Deezer/Last.fm/live energy) | 5 | 30% | 1.50 | `███░░░░░░░` |
 | Art direction, palette, glow, backgrounds | 7 | 85% | 5.95 | `████████░░` |
 | HUD, clock, settings, presets | 6 | 80% | 4.80 | `████████░░` |
 | Performance, low-power, self-healing | 3 | 70% | 2.10 | `███████░░░` |
 | Autosync | 2 | 0% | 0.00 | `░░░░░░░░░░` |
-| **Total** | **100** | | **88.71%** | **`█████████░`** |
+| **Total** | **100** | | **89.31%** | **`█████████░`** |
 
 ## Property-by-property comparison (`project.json`)
 
@@ -58,7 +58,7 @@ Weighted score uses these category weights (sum = 100):
 
 | Property | Original | LyricalCinema | Status | Coverage |
 |---|---|---|---|---|
-| `camera` | auto / follow / stream / tiktok / subtle / off | auto / follow / stream / vertical / subtle / off (+drift, crane/dolly/open shots) | ✅ | 78% |
+| `camera` | auto / follow / stream / tiktok / subtle / off | auto / follow / stream / vertical / subtle / off (+drift, shots, wheel) | ✅ | 83% |
 | `camamount` | camera move strength | implemented | ✅ | 100% |
 
 ### Lyrics
@@ -245,19 +245,19 @@ section choreography.
 | Camera amount | ✅ | Controls follow scale and section push strength |
 | Slow drift | ✅ | Extra mode |
 | Follow | ✅ | Per-word glide, crane/dolly/open shots, travel-in, Z gate |
-| Stream | 🟡 | Path composition + stacked live lines + per-word framing; wheel rotation missing |
+| Stream | ✅ | Path composition, stacked live lines, per-word framing, wheel rotation |
 | Vertical / tiktok | 🟡 | Line translates vertically; no full choreography |
 | Subtle | ✅ | Constant 1.025–1.05 scale |
 | Auto | ✅ | Follow/stream chosen by section, matching the original rule |
 | Section push/pan | ✅ | Section-indexed scale push and pan |
-| Kick punch / camera shake | ✅ | Spectrum kick punch and drop shake |
+| Kick punch / camera shake | ✅ | Spectrum kick punch and drop shake, gated to subtle/tiktok as in the original |
 | Whip / spin / swing / punch moves | ✅ | Full move set incl. rise/dutch/whipV |
 | Camera travel between lines | ✅ | Directional travel-in over 650 ms |
-| Held-note drift | 🟡 | Last-word settle exists; long-hold drift missing |
+| Held-note drift | ✅ | Gentle drift after 480 ms on holds over 1.1 s |
 | Canvas journey / camera dives | ⛔ | Not ported |
 | Letter-hole dive | ⛔ | Not ported |
 
-Coverage: **78%**.
+Coverage: **83%**.
 
 ### Audio reactivity
 
@@ -361,10 +361,8 @@ Coverage: **70%**.
 
 ### P0 — visible motion parity
 
-1. **Stream wheel rotation** — rotate the path camera around the wheel centre.
-2. **Canvas journey mode** — keep lines parked on a song canvas and travel the camera between them.
-3. **Letter-hole dive** — fly through a glyph’s counter into the next line.
-4. **Held-note drift** — keep the follow camera gliding during long word holds.
+1. **Canvas journey mode** — keep lines parked on a song canvas and travel the camera between them.
+2. **Letter-hole dive** — fly through a glyph’s counter into the next line.
 
 ### P1 — mood depth
 

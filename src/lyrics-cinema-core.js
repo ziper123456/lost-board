@@ -337,7 +337,7 @@
       P.y = cy;
     }
     P.ex = Math.max(P.ex || -1e9, ...us.map((u) => u.x + (u.r === 90 ? u.fs * 0.5 : (measure(words[u.ids[0]], font).w * u.fs) / 200)));
-    return us;
+    return { units: us, phase: ph, wheel };
   }
 
   function resetStream() {
@@ -1216,15 +1216,24 @@ function compRing(words){
       H = baseH;
       RNG = seeded(hashStr(text.toLowerCase() + "|stream"));
       try {
-        const units = compStream(words, {
+        const streamed = compStream(words, {
           text,
           index: o.index || 0,
           section: o.sec,
           nextSection: o.nextSec,
           fontBias: o.fontBias,
         });
+        const units = streamed.units;
         const theme = pickTransition(text, o.theme || "mixed", o.repetition || 0, o.lastTheme, o.lowPower, o.sec);
-        return { layout: "stream", units, theme, words, region: { x: 0, y: 0, w: 1, h: 1 } };
+        return {
+          layout: "stream",
+          units,
+          theme,
+          words,
+          phase: streamed.phase,
+          wheel: streamed.wheel,
+          region: { x: 0, y: 0, w: 1, h: 1 },
+        };
       } finally {
         RNG = null;
       }

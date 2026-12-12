@@ -60,6 +60,7 @@ Core.resetStream();
 const stream = Core.composeLine("hold the line tonight", { ...opts, stream: true, index: 0 });
 assert.strictEqual(stream.layout, "stream");
 assert.ok(stream.units.length > 0);
+assert.strictEqual(typeof stream.phase, "string");
 Core.resetStream();
 
 // prep: adlibs, chorus repetition, section labels, long-line split

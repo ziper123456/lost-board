@@ -216,6 +216,8 @@
       let camLastNudge = 0;
       let camLastLine = -9;
       let lineCamMode = "off";
+      let linePhase = null;
+      let lineWheel = null;
       let camShot = "follow";
       let camOpened = false;
       let camTravel = null;
@@ -802,7 +804,7 @@
         } catch {}
       }
 
-      function camFollowWord(wordEl) {
+      function camFollowWord(wordEl, hold) {
         if (!camOn() || !wordEl || !camFollow) return;
         const mode = lineCamMode;
         if (mode !== "follow" && mode !== "stream") return;
@@ -821,14 +823,34 @@
         const geo = geoOf(unit);
         if (geo) {
           const box = cameraBox();
+          let gx = geo.x;
+          let gy = geo.y;
+          if (mode === "stream" && linePhase === "wheel" && lineWheel && geo.theta != null && lineEl) {
+            const a = -(geo.theta + 90);
+            lineEl.style.rotate = `${a}deg`;
+            const rad = (a * Math.PI) / 180;
+            const dx = geo.x - lineWheel.cx;
+            const dy = geo.y - lineWheel.cy;
+            gx = lineWheel.cx + dx * Math.cos(rad) - dy * Math.sin(rad);
+            gy = lineWheel.cy + dx * Math.sin(rad) + dy * Math.cos(rad);
+          }
           const tx =
             mode === "follow" && camShot === "crane"
-              ? W2 / 2 - (box ? box.cx : geo.x) * camZ
-              : W2 / 2 - geo.x * camZ;
-          const ty = H2 / 2 - geo.y * camZ;
+              ? W2 / 2 - (box ? box.cx : gx) * camZ
+              : W2 / 2 - gx * camZ;
+          const ty = H2 / 2 - gy * camZ;
           setCamera(tx, ty, camZ, false, mode === "stream" ? 380 : 480);
+          clearTimeout(camHoldTimer);
+          if (!last && hold > 1.1 && mode === "follow") {
+            // Held note: keep drifting gently instead of freezing on the word.
+            const ang = (CoreRef.hashStr(String(wordEl.textContent || "") + "|drift") % 628) / 100;
+            const d = Math.min(W2, H2) * 0.035;
+            camHoldTimer = setTimeout(() => {
+              if (!camFollow || lastHot !== wordEl) return;
+              setCamera(tx + Math.cos(ang) * d, ty + Math.sin(ang) * d, camZ, false, Math.max(300, (hold - 0.48) * 1000));
+            }, 480);
+          }
           if (last && mode === "follow" && camShot === "follow" && box) {
-            clearTimeout(camHoldTimer);
             camHoldTimer = setTimeout(() => {
               if (!camFollow) return;
               setCamera(W2 / 2 - box.cx * camZ, H2 / 2 - box.cy * camZ, camZ, false, 620);
@@ -910,6 +932,16 @@
         }
         if (mode === "stream") {
           camTravel = null;
+          if (lineEl) {
+            if (linePhase === "wheel" && lineWheel) {
+              lineEl.style.transformOrigin = `${lineWheel.cx.toFixed(1)}px ${lineWheel.cy.toFixed(1)}px`;
+              lineEl.style.transition = "rotate 0.35s cubic-bezier(.33,0,.2,1)";
+            } else {
+              lineEl.style.transformOrigin = "";
+              lineEl.style.transition = "";
+              lineEl.style.rotate = "";
+            }
+          }
           const box = cameraBox();
           if (box) {
             const scale = Math.max(0.5, Math.min(1.4, W / Math.max(1, box.bw * 1.15), H / Math.max(1, box.bh * 1.15)));
@@ -1043,6 +1075,8 @@
           k: index - blockStart,
           lowPower: s.lowPower,
         });
+        linePhase = composed.phase || null;
+        lineWheel = composed.wheel || null;
         camShot = lineCamMode === "follow" ? pickShot(composed.layout, composed.units, W, H) : "follow";
         camOpened = false;
         const tokens = composed.words || CoreRef.tokenize(text);
@@ -1234,7 +1268,7 @@
             on: false,
             lead: unitLead,
             key,
-            geo: { x: u.x, y: u.y, r: u.r || 0, fs: u.fs },
+            geo: { x: u.x, y: u.y, r: u.r || 0, fs: u.fs, theta: u.theta },
           });
         }
         cameraEl.appendChild(lineEl);
@@ -1416,7 +1450,7 @@
         if (hot && hot !== lastHot) {
           lastHot = hot;
           applyWordFx(hot, hot.dataset.word || "", hotHold);
-          camFollowWord(hot);
+          camFollowWord(hot, hotHold);
           camNudgeWord(hot);
           if (now - lastAimAt > 250) {
             lastAimAt = now;
@@ -1675,18 +1709,20 @@
       function runAudioEvents(now) {
         if (reduced || s.lowPower || s.reactivity <= 0) return;
         const R = Math.max(0, Math.min(1, (Number(s.reactivity) || 0) / 100));
+        // The original only punches/shakes the camera in subtle / tiktok mode.
+        const camBeat = lineCamMode === "subtle" || lineCamMode === "vertical";
         if (audio.evKick) {
           const k = audio.evKick;
           audio.evKick = 0;
           pulseGlow(audioBaseGlow() + (0.25 + 0.35 * k) * R, 260);
           unitPulse([{ scale: 1 + 0.03 * R * (0.5 + k) }, { scale: 1 }], 190);
-          camPunch();
+          if (camBeat) camPunch();
         }
         if (audio.evDrop) {
           audio.evDrop = 0;
           if (s.flashes !== false) pulseGlow(1, 900, true);
           unitPulse([{ scale: 1 + 0.07 * R }, { scale: 1 }], 420, "cubic-bezier(.2,1.4,.4,1)");
-          camShake();
+          if (camBeat) camShake();
         }
         if (
           audio.dist > 0.18 &&
