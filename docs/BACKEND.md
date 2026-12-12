@@ -286,9 +286,10 @@ container is stopped unless keep-running is set.
 | `cinema_audio_stop()` | `→ Result<()>` | Stop and join the spectrum thread. |
 
 SMTC runs on a pool thread with a COM MTA apartment. Async WinRT operations are polled with a
-short timeout, so a misbehaving player can never hang the app. Thumbnail reads can time out for
-some sessions (`IRandomAccessStreamReference::OpenReadAsync`); the frontend then falls back to the
-iTunes lookup (or Spotify cover art) for the background and palette.
+short timeout, so a misbehaving player can never hang the app. The media/artwork/spectrum commands
+are async `spawn_blocking` wrappers, so thumbnail/network/join waits never block the UI thread.
+Thumbnail reads can time out for some sessions (`IRandomAccessStreamReference::OpenReadAsync`);
+the frontend then falls back to the iTunes lookup (or Spotify cover art).
 
 The spectrum thread opens the default render device for loopback capture, converts stereo i16 to
 mono, applies a Hann window and a 1024-point FFT, and emits 64 log-spaced bands plus RMS/low/mid/

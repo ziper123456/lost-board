@@ -17,7 +17,7 @@
 | Design presets | **6** (Default, Cozy, Glass, Neon, Soft, Terminal) | `DESIGN_PRESETS` |
 | Vocabulary deck | **10,090 cards** + 4.38 MB enrichment | `src-tauri/resources/cards.csv`, `cards-extra.json` |
 | Vosk language packs | **10** (DE/DE-large/EN/ES/ES-large/FR/IT/PT/NL/RU) | `captions.rs` catalog |
-| Rust tests | **40** | `cargo test` |
+| Rust tests | **44** | `cargo test` |
 | Node helper tests | **7 wired** | `package.json`, `scripts/` |
 | Platform | Windows-first (WASAPI/Vosk unconditional) | `Cargo.toml` |
 
@@ -94,6 +94,9 @@
 - ✅ **Audio reactivity** — WASAPI loopback → FFT (64 bands + RMS) at ~30 Hz, visual glow and kick
   pulses; independent of the caption engine.
 - ✅ **Artwork fallback** — iTunes Search API lookup/cache when the player exposes no SMTC thumbnail.
+- ✅ **Timing/retirement** — line entrances start up to 0.5 s early, words become visible 120 ms
+  before their timestamp, units use the transition lead, and adjacent lines retire immediately so
+  the previous line never overlaps the current one.
 - ⏳ **Remaining polish:** true stream/vertical camera choreography (options exist but currently
   approximate), autosync, and consolidating the spectrum tap with captions.
 
