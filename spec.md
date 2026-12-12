@@ -2,8 +2,8 @@
 type: spec
 title: lost-board — Feature Specification
 project: lost-board
-date: 2026-10-15
-status: living (all planned features built — see PLAN.md; Phase 3 backlog open)
+date: 2026-12-12
+status: historical requirements; current behavior and gaps are tracked in docs/STATUS.md (Phase 3 backlog open)
 decisions:
   arch: A (Tauri desktop app, local-only)
   scope: all planned compartments built (synced lyrics via LRCLIB added)
@@ -12,7 +12,7 @@ decisions:
   spotify: play/pause/next/prev/volume + shuffle/repeat + queue + seek in v1; synced lyrics via a separate LRCLIB tile
   weather: per-compartment locations + world-clock time per location + animated country card
   healthcheck: dropped (probe tile deemed unnecessary)
-  lyrics: separate synced Lyrics tile from LRCLIB (synced + plain fallback; no translation in v1)
+  lyrics: separate synced Lyrics tile from LRCLIB (synced + plain fallback; translation shipped later)
   launcher: folders + any file (open via OS association), plus Projects tile with root scanning
   extras: Translate (DeepL) + Frame (photo/GIF) tiles added beyond original scope
   window: background mode — tray + autostart + always-on-bottom (built, PR #30)
@@ -20,11 +20,20 @@ decisions:
     buckets, capped sessions + practice mode, usage/conjugation detail (built, PRs #31, #33, #36, #43..#45)
   meme: rotation tile (top-100 + curated) + local captioning + expanded view + GIF/PNG export (built, PR #32)
   calendar: Vietnamese lunar + moon phase + holidays tile (built, PR #41)
-  theming: 6 extra themes + global design-token layer + Design tab (built, PRs #35, #42)
+  theming: 12 themes + global design-token layer + Design tab (built, PRs #35, #42, #67)
   auth: none (single user, localhost only)
 related:
   - "[[Projects/mu-idle/plan.md]]"
 ---
+
+> **Historical requirements.** Most requirements below were written before the October–November
+> 2026 work (PRs #53–#70). The canonical, code-verified behavior is documented in
+> [`docs/STATUS.md`](docs/STATUS.md), [`docs/BACKEND.md`](docs/BACKEND.md) and
+> [`docs/FRONTEND.md`](docs/FRONTEND.md). Corrections applied 2026-12-12 are listed inline where
+> practical; notable changes: Azure PAT support was never implemented (deep-links only), the
+> Healthcheck tab was removed (PR #29), the full-screen Spotify app and app tabs were added
+> (#68–#70), there are 12 themes, the deck has 10,090 cards, and the drill waits for Next/Enter
+> after a correct answer.
 
 # 🖥️ lost-board — Feature Specification
 
@@ -73,8 +82,9 @@ things a website cannot: open a folder, launch a `.sln` in Visual Studio, and re
   folders, solutions, bookmarks, Azure repos, and per-compartment configuration.
 - **FR-SET-002** When the user adds, edits, or removes any configured item, the system shall persist
   the change and reflect it in the corresponding compartment immediately.
-- **FR-SET-003** Where the user enters an Azure PAT, the system shall store it locally (not in git,
-  not in cloud) and use it only for Azure DevOps API calls.
+- **FR-SET-003** ~~Where the user enters an Azure PAT, the system shall store it locally and use it
+  only for Azure DevOps API calls.~~ **Dropped** — Azure is deep-link only; no PAT is stored or
+  used. DeepL and Spotify credentials are stored in the OS credential store.
 
 ### 2.3 Compartment: Folders & Files Launcher
 
@@ -233,8 +243,9 @@ shuffle independently (different words in each is variety, not a bug).
   per word, then the answer is revealed — or immediately
   via the reveal button. Revealing keeps the card **open** so the user can read and retype it;
   typing the correct answer is what advances (retyping after reveal is part of learning).
-- **FR-VOC-007** On a correct answer the popup shall show a brief success state and advance to
-  the next card in the session (~1.5s); the session closes when its cards run out.
+- **FR-VOC-007** On a correct answer the popup shall show a success/Learn state and **wait for
+  Next/Enter**; it shall not auto-advance. The session advances on explicit action and closes when
+  its cards run out.
 - **FR-VOC-008** Every popup shall offer Dismiss and Snooze-30min; the system shall never stack
   popups (no second popup while one is open); a quiet-hours window and a master enable/disable
   switch shall be configurable.
@@ -288,7 +299,8 @@ shuffle independently (different words in each is variety, not a bug).
 - **FR-VOC-021** The Vocab settings shall support a **part-of-speech** filter (noun / verb /
   adjective / adverb / phrase / other) **in addition to** the category filter; when both are set
   a card must match both (empty = all). POS comes from enrichment and scopes the drill popup and
-  the mastery stats; the tile (and its due badge) stay whole-deck.
+  the mastery stats; the tile shows due/mature counts **scoped to the same filters** (the card
+  rotation itself stays whole-deck).
 - **FR-VOC-022** The drill category filter shall include a **Lyrics** category: a session of random
   translated lyric phrases from the lyric translation cache, **never graded or scheduled**. Each
   phrase pairs a source line with its translation for the drill language (for an ES source the
@@ -368,8 +380,9 @@ auth, custom images are user-supplied, captioning is fully local.
 
 ### 2.17 UI polish: themes, tile context menu, hide header
 
-- **FR-UI-001** The system shall ship a set of themes — default plus Dracula, Nord, Solarized
-  Dark/Light, Rosé Pine, and Gruvbox — selectable in Settings.
+- **FR-UI-001** The system shall ship 12 themes — dark, light, cozy, midnight, emerald, amber,
+  Dracula, Nord, Solarized Dark/Light, Rosé Pine, and Gruvbox — selectable in Settings. Cozy adds
+  pastel tint rotation and an optional Google font.
 - **FR-UI-002** Right-clicking a tile shall open a context menu with per-tile actions
   (configure, collapse/expand, hide header, remove, …).
 - **FR-UI-003** Each tile shall support a **Hide-header** mode so its body fills the tile
@@ -393,14 +406,15 @@ auth, custom images are user-supplied, captioning is fully local.
 - **FR-LYR-002** **Fallback:** when there is no synced/current line, the tile shall show the
   scrollable full list (plain lyrics). Instrumental tracks show "Instrumental"; unknown tracks
   show a clear empty state.
-- **FR-LYR-003** Lyrics shall be fetched from **LRCLIB** in Rust (exact lookup, then search by
-  closest duration), cached per track (including negative results). No translation in this
-  version.
-- **FR-LYR-004** The Spotify and Lyrics tiles shall share a single now-playing poll (one request
-  every ~5 s) rather than polling independently; the highlight updates only when the line changes.
+- **FR-LYR-003** Lyrics shall be fetched in Rust from **LRCLIB** (exact lookup, then search by
+  closest duration) with a **lyrics.ovh** plain-lyrics fallback, cached per track on disk
+  (`lyrics-cache.json`, including negative results). Translation is supported (FR-LYR-006..008).
+- **FR-LYR-004** The Spotify and Lyrics tiles shall share a single now-playing poll (5 s normally,
+  **2.5 s while a Lyrics consumer is visible**) rather than polling independently; the highlight
+  updates only when the line changes.
 - **FR-LYR-005** The Lyrics tile shall follow the active theme/design tokens (including the
-  optional dynamic Spotify cover colours). Per-tile settings: previous/next line counts and a
-  sync offset (ms).
+  optional dynamic Spotify cover colours). Per-tile settings: Focus/Full mode, previous/next line
+  counts, per-track sync offset (±5 s), alignment, and translation context dim/size.
 - **FR-LYR-006** When **translation** is enabled, the tile shall detect the lyrics' language
   offline. If detection is empty/low-confidence it shall prompt the user (remembered per track).
   Languages outside the supported set (EN/DE/ES/VI) shall use the configurable **"Other"** targets
@@ -424,8 +438,8 @@ auth, custom images are user-supplied, captioning is fully local.
   language (not filtered or translated).
 - **FR-CAP-003** Language packs (Vosk models) shall be downloaded from **Settings → Captions**, with
   size/license and progress; nothing is downloaded automatically. Removing a model is blocked while
-  it is selected or active. German is the default selection. German and Spanish each offer a
-  small and a large pack; the large packs use more CPU and RAM.
+  it is selected or active. German is the default selection. The catalog has 10 packs: DE, DE-large,
+  EN, ES, ES-large, FR, IT, PT, NL, RU; the large packs use more CPU and RAM.
 - **FR-CAP-004** The output device shall be selectable **both in the tile and in Settings** and kept
   in sync; changing it while listening restarts capture on the new device and keeps the transcript.
 - **FR-CAP-005** The tile shall show live partial text and finalized lines (timestamped), finalized
@@ -452,7 +466,7 @@ auth, custom images are user-supplied, captioning is fully local.
 ### 2.9 Compartment: Service Healthcheck — DROPPED
 
 ~~FR-HLT-001..007 (probe-only GET healthchecks)~~ — **dropped 2026-10-07** (deemed unnecessary).
-The dead Healthcheck tab shall be removed from the UI when implementation resumes (see §7).
+The dead Healthcheck tab was removed from the UI in PR #29; no references remain.
 AC-015..017 are dropped with it.
 
 ---
@@ -465,10 +479,11 @@ AC-015..017 are dropped with it.
 - System stats refresh interval: 1–2s; news/weather refresh: configurable, default ~15 min.
 
 ### Security
-- Azure PAT stored locally via the OS secret store (Tauri `stronghold` / keyring), **never** in plain
-  config, git, or sent anywhere but the ADO API over HTTPS.
-- All native commands (folder open, sln launch, system stats) are local-only; expose no network
-  surface beyond Spotify/ADO/weather/news HTTPS calls.
+- **No Azure PAT exists.** Azure is deep-link only. DeepL and Spotify credentials use the OS
+  credential store (`keyring`), **never** plain config, git, or backups.
+- All native commands (folder open, sln launch, system stats) are local; the app also contacts
+  Spotify, LRCLIB/lyrics.ovh, weather, RSS, Google Fonts, Wikipedia/Wikidata, optional DeepL and
+  the optional local/LLM translation tooling. See `docs/STATUS.md` for the full network table.
 - No authentication required — single user, localhost only (decision 7).
 
 ### Reliability / Data
@@ -589,10 +604,10 @@ Given popups enabled every 30 minutes,
 When 30 minutes elapse with no popup open,
 Then a drill popup appears bottom-right of the primary monitor.
 
-### AC-024: Correct answer auto-closes
+### AC-024: Correct answer waits for Next
 Given an open drill popup,
 When the user types the correct translation,
-Then a success state shows and the popup auto-closes (~1.5s).
+Then a success/Learn state shows and the popup waits for Next/Enter; it does not auto-close.
 
 ### AC-025: Two wrong attempts reveal
 Given an open drill popup,
@@ -693,7 +708,7 @@ article highlighted and the correct one shown. For `el/la` / `los/las` common-ge
 ### AC-044: Part-of-speech filter
 Given the Vocab settings, when the user selects "Verbs" under Part of speech, then the drill and
 mastery stats include only cards enriched as verbs (combined with any category selection); the
-tile and its due badge remain whole-deck.
+tile's due/mature counts are scoped to the same filters while card rotation stays whole-deck.
 
 ### AC-045: Spotify cover colours
 Given Spotify is playing and "Use Spotify cover color" is enabled, when the cover changes, then the

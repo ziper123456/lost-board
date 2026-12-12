@@ -1,7 +1,10 @@
-# Implementation Plans — index (all items built through 2026-10-15, kept for reference)
+# Implementation Plans - archive (features merged through PR #70, 2026-11-30)
 
 Plans live here per feature; the conventions below still apply to new work.
 Read the relevant file before implementing.
+
+> These are historical design records, not a status source. See
+> [`docs/STATUS.md`](../docs/STATUS.md) for the canonical feature inventory and known gaps.
 
 ## Conventions (both machines)
 
@@ -18,7 +21,7 @@ Read the relevant file before implementing.
    larger features get a file here. Never duplicate code in both places —
    point at the single source.
 
-## Active plans
+## Plan archive
 
 | Item | Plan / tracking | Spec |
 |---|---|---|
@@ -27,21 +30,26 @@ Read the relevant file before implementing.
 | Meme tile (rotation + captioning + expanded view) | [`meme-tile.md`](meme-tile.md) ✅ PR #32 | `spec.md` §2.14, AC-027..033 |
 | Calendar tile (lunar + moon phase + holidays) | [`calendar-tile.md`](calendar-tile.md) ✅ PR #41 | `spec.md` §2.15, AC-035..037 |
 | Vocab spaced repetition (SM-2) | [`vocab-srs.md`](vocab-srs.md) ✅ PR #43 | `spec.md` §2.13, FR-VOC-010..014 |
-| Vocab mastery ladder + forgiving lapses | [`vocab-mastery-ladder.md`](vocab-mastery-ladder.md) — built, PR pending | `spec.md` §2.13, FR-VOC-010/014, AC-039 |
-| Full-width grid + quick palette | [`quick-palette.md`](quick-palette.md) — built, PR pending | `spec.md` FR-LAY-000..002/007, FR-UI-002..007, AC-055..056 |
+| Vocab mastery ladder + forgiving lapses | [`vocab-mastery-ladder.md`](vocab-mastery-ladder.md) ✅ PR #61 | `spec.md` §2.13, FR-VOC-010/014, AC-039 |
+| Full-width grid + quick palette | [`quick-palette.md`](quick-palette.md) ✅ PR #62 | `spec.md` FR-LAY-000..002/007, FR-UI-002..007, AC-055..056 |
 | Vocab drill sessions (cap + struggling pile + practice) | [`vocab-sessions.md`](vocab-sessions.md) ✅ PR #45 | `spec.md` §2.13, FR-VOC-015..016 |
 | Vocab card details (usage, conjugation, gender/article) | [`vocab-details.md`](vocab-details.md) ✅ PR #47 | `spec.md` §2.13, FR-VOC-017..020, AC-041..043 |
-| Vocab context + full data audit | [`vocab-context-audit.md`](vocab-context-audit.md) — built, PR pending | `spec.md` §2.13, FR-VOC-017..020, AC-041/043 |
+| Vocab context + full data audit | [`vocab-context-audit.md`](vocab-context-audit.md) ✅ PR #63 | `spec.md` §2.13, FR-VOC-017..020, AC-041/043 |
 | Vocab part-of-speech filter | [`vocab-pos-filter.md`](vocab-pos-filter.md) ✅ | `spec.md` §2.13, FR-VOC-021, AC-044 |
 | Dynamic board colours from the Spotify cover | [`spotify-cover-colors.md`](spotify-cover-colors.md) ✅ | `spec.md` §2.16, FR-DSN-005, AC-045 |
 | Lyrics tile (synced, LRCLIB) | [`lyrics-tile.md`](lyrics-tile.md) ✅ Phase 1 | `spec.md` §2.18, FR-LYR-001..005, AC-046..048 |
-| Captions translation (split view, local LibreTranslate) | [`captions-translation.md`](captions-translation.md) — built | `spec.md` FR-CAP-007..010, AC-054 |
+| Captions translation (split view, local LibreTranslate) | [`captions-translation.md`](captions-translation.md) ✅ PR #59 | `spec.md` FR-CAP-007..010, AC-054 |
 | UI overhaul — design-token system | [`design-tokens.md`](design-tokens.md) ✅ PR #42 | `spec.md` §2.16, FR-DSN-001..004 |
 | Healthcheck tab removal | [`healthcheck-tab-removal.md`](healthcheck-tab-removal.md) ✅ PR #29 | `spec.md` §2.9/§7 (dropped) |
 | Spotify queue-jump fast path | Issue #18 ✅ PR #24 | `spec.md` FR-SPT-007 |
 | Projects tile resurrect fix | Issue #19 ✅ PR #22 | — (bugfix) |
 | Scanner single-pass + symlinks | Issue #20 ✅ PR #23 | `spec.md` FR-PRJ-001 |
-| Config export/import | Issue #21 ✅ PR #25 | `spec.md` §5 |
+| Config export/import | Issue #21 ✅ PR #25 | see `docs/OPERATIONS.md` |
+
+**Merged after the plan cut-off (no plan file):** system stats/backup polish (#53/#54), UI polish
+(#55), answer normalization (#56), captions tile (#58), lyrics focus morph (#60), popup
+height/stats (#64), hidden vocab cards (#65), filtered due/mature stats (#66), Cozy theme (#67),
+and the full-screen Spotify app (#68–#70). See [`docs/STATUS.md`](../docs/STATUS.md).
 
 **Smaller PRs without a plan file** (shipped directly): themes (#35), vocab drill options
 (#36), Spotify volume/progress/seek (#37), tile context menu (#38), animated weather card (#39),

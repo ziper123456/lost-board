@@ -1,19 +1,24 @@
 # lost-board — PLAN
 
 Cross-machine tracking for the project. **This file + `spec.md` live in the repo** so work can
-continue from any machine. Keep this updated as you go.
+continue from any machine.
 
-## Status (updated 2026-10-15)
+> **Historical roadmap.** The canonical, code-verified “what is built” list now lives in
+> [`docs/STATUS.md`](docs/STATUS.md), with architecture/API/ops in [`docs/`](docs/). This file
+> records the phased plan through 2026-11-30 (PR #70) plus the open Phase 3 backlog.
+
+## Status (updated 2026-12-12; HEAD f518bc9, PR #70)
 - **Phase 0 (Foundation):** done — scaffold, native commands, app-data persistence, fixed-column grid with drag/resize/snap, timer lifecycle.
 - **Phase 1 (Core launchers):** done — Folders & Files, Projects (root scanning), Bookmarks, Azure deep-links.
-- **Phase 2 (Live information):** done — Weather + world clock, News, Translate, Spotify (+shuffle/repeat/queue jump/seek), Frame.
+- **Phase 2 (Live information):** done — Weather (one local clock per tile), News, Translate, Spotify (+shuffle/repeat/queue jump/seek), Frame.
 - **Phase 2b (Desktop integration):** done — Background mode (tray + autostart + always-on-bottom), Config export/import, editable + persisted zoom.
 - **Phase 2c (New tiles):** done — Vocab flashcards (tile + drill popup + per-tile speech), Memes (rotation + collection + captioning + GIF/PNG export).
 - **Phase 2d (UI + Calendar + Vocab SRS, 2026-10-09..15):** done — 6 extra themes (#35), tile right-click context menu (#38), animated country-themed weather card (#39), per-tile Hide-header mode (#40), Calendar tile (Vietnamese lunar + moon phase + holidays, #41), design-token layer + Design tab (#42), Vocab drill options — category filter / 9-position placement / instant reveal (#36), **SM-2 spaced repetition** (#43), **mastery buckets + per-category table** (#44), **capped drill sessions + struggling-first pile + ungraded practice mode** (#45).
 - **Phase 2e (Lyrics tile, 2026-10-23):** done — separate synced Lyrics tile from **LRCLIB** (focus prev/current/next + full list, shared playback poll, per-tile settings, dynamic cover colours) **plus translation** (offline language detection, up to 2 of EN/DE/ES, opencode LLM default / DeepL fallback).
+- **Phase 2f (post-October, merged through #70, 2026-11-30):** done — **Captions tile** (#58) with WASAPI/Vosk live transcription and 10 model packs, **captions translation** split view (#59), lyrics focus morph (#60), **mastery ladder** (#61), **quick palette + floating preview** (#62), vocab context audit + 10,090-card deck (#63), popup height/stats (#64), **hidden cards** (#65), **filtered due/mature tile stats** (#66), **Cozy theme + Google Fonts** (#67), and the **full-screen Spotify app** (#68–#70: turntable, search, playlists, artist rail, focus/idle auto-focus).
 - **Dropped:** Service Healthcheck (tab removed), git-status tile, sticky notes, Azure PAT live tiles, vocab-app gateway button. (Local clock covered by weather tiles; media keys covered by keyboard.)
-- **Next up:** Phase 3 backlog below (offline badges, AC play-test, macOS/Linux, forecast detail). No open PRs, no open issues.
-- **Review:** see `REVIEW.md` (base review + deltas; per-PR reviews through #45).
+- **Next up:** Phase 3 backlog below (security hardening, offline badges, AC play-test, macOS/Linux, forecast detail). Issue state is not recorded in Git; the repo history reaches PR #70 with a clean tree.
+- **Review:** see [`REVIEW.md`](REVIEW.md) (history through PR #58) and [`docs/STATUS.md`](docs/STATUS.md) for current gaps.
 
 ## Locked decisions (from spec)
 | Decision | Value |
@@ -22,10 +27,10 @@ continue from any machine. Keep this updated as you go.
 | Architecture | **Tauri v2** desktop app, local-only, single user |
 | Grid | **Fixed-column grid** (drag + resize, snap to cells) |
 | Auth | **None** (single user, localhost only) |
-| Weather | **Per-compartment locations** + world-clock time per location |
+| Weather | **Per-compartment locations** + a local clock per tile |
 | Healthcheck | **Dropped** (probe tile removed, PR #29) |
 | Spotify | play/pause/next/prev/volume in MVP; **synced lyrics via a separate LRCLIB tile** |
-| Azure | PAT from Settings (read-only live tiles); deep-links without PAT |
+| Azure | deep-links only; PAT / read-only live tiles were **dropped** |
 | Solutions | Clicking a solution **opens** the `.sln` — it does **not** build it |
 
 ## Implementation sequence
@@ -50,22 +55,22 @@ data storage, error states, and secrets consistent across the dashboard.
    - Implement Azure repository configuration and correct PR/Files deep links; add optional authenticated live tiles once secret storage exists.
 5. **Live information compartments**
    - Implement per-location weather and world clocks.
-   - Implement RSS news and service health checks.
+   - Implement RSS news (service health checks were later dropped).
    - Implement Spotify OAuth and playback controls.
 6. **Verification and polish**
    - Add offline/stale states, resolve timer cleanup, and play-test AC-001..014 and AC-018..037.
 
 ## Roadmap
 
-### Phase 0 — Foundation (current)
+### Phase 0 — Foundation (historical)
 - [x] Tauri v2 project scaffold (Rust backend + plain-JS frontend)
 - [x] Native commands: `open_folder`, `open_solution`, `open_url`, `get_system_stats`
 - [x] Frontend grid + compartment rendering shell
 - [x] Settings overlay shell (tabs for each compartment type)
-- [x] State persistence (localStorage)
+- [x] State persistence: app-data JSON with `.bak` recovery (localStorage is the browser fallback)
 - [x] `spec.md` + `PLAN.md` + `README.md` in repo
 - [x] Verify compile on a machine with MSVC Build Tools (`cargo build`) — verified via `npm run dev` on Windows
-- [x] Config persistence to app-data JSON (migrate from localStorage) — awaiting Rust build verification
+- [x] Config persistence to app-data JSON (migrate from localStorage) — verified
 - [x] Make the configured Tauri development URL available through an npm-managed frontend server
 - [x] Replace scaffold drag behavior with collision-aware snap and resize behavior
 - [x] Clear compartment refresh timers when tiles re-render or are removed
@@ -97,7 +102,7 @@ data storage, error states, and secrets consistent across the dashboard.
 - [x] Implementation plans index + conventions: `plans/README.md`
 
 ### Phase 2d — UI polish, Calendar, Vocab SRS (built 2026-10-09 .. 10-15)
-- [x] 6 extra themes — Dracula, Nord, Solarized Dark/Light, Rosé Pine, Gruvbox (PR #35)
+- [x] 6 extra themes — Dracula, Nord, Solarized Dark/Light, Rosé Pine, Gruvbox (PR #35); Cozy + Google Fonts (#67) brought the total to 12 themes
 - [x] Vocab drill options — category filter, 9-position placement, instant reveal (PR #36)
 - [x] Spotify responsive volume slider + locally-interpolated progress/seek (PR #37)
 - [x] Tile right-click context menu (PR #38)
@@ -111,11 +116,13 @@ data storage, error states, and secrets consistent across the dashboard.
 
 ### Phase 3 — Enhancements and verification
 - [ ] Offline / stale-data badges across remote compartments
-- [ ] Play-test AC-001..014 and AC-018..037 (see spec.md)
+- [ ] Play-test AC-001..056 (see spec.md)
 - [x] ~~Spotify synced lyrics~~ — **built** as a separate LRCLIB Lyrics tile (Phase 2e)
-- [ ] macOS / Linux builds
+- [ ] macOS / Linux builds (Windows-only `wasapi`/`vosk` deps must be gated)
 - [ ] Multi-screen / status-bar support
 - [ ] Weather: forecast detail / multiple units
+- [ ] Security hardening: CSP, validate `open_url`, bound remote response sizes, OAuth `state`, single-instance lock
+- [ ] Packaging: bundle Vosk `NOTICE.txt`, refresh product metadata, pin the LibreTranslate image
 
 ## Prerequisites per machine (to build)
 - Rust (stable) — `rustup.rs`
