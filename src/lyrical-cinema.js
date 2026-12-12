@@ -227,7 +227,12 @@
 
       function setAccent() {
         const raw = (s.autoAccent && track && track.accent) || s.accent;
-        const safe = window.Colors ? window.Colors.clampLightness(raw, 0.55, 0.82) : raw;
+        let safe = raw;
+        if (window.Colors && /^#[0-9a-f]{6}$/i.test(raw)) {
+          const rgb = window.Colors.hexToRgb(raw);
+          const hsl = window.Colors.rgbToHsl(rgb.r, rgb.g, rgb.b);
+          safe = hsl.s < 0.22 ? s.accent : window.Colors.clampLightness(raw, 0.58, 0.82);
+        }
         root.style.setProperty("--lc-accent", safe);
         root.style.setProperty("--lc-accent-2", (track && track.secondary) || safe);
         root.style.setProperty("--lc-dim", String((Number(s.dim) || 55) / 100));

@@ -19,7 +19,7 @@
   position: absolute;
   inset: -8%;
   background: #050507 center / cover no-repeat;
-  filter: blur(52px) saturate(1.25);
+  filter: blur(52px) saturate(1.25) brightness(calc(1 - var(--lc-dim, 0.55) * 0.42));
   transform: scale(1.08);
   opacity: 0.72;
   will-change: transform;
@@ -53,7 +53,7 @@
   background:
     radial-gradient(90% 80% at 50% 18%, transparent 0%, rgba(5, 5, 7, 0.55) 60%, rgba(5, 5, 7, 0.92) 100%),
     linear-gradient(180deg, rgba(5, 5, 7, 0.25), rgba(5, 5, 7, 0.82));
-  opacity: calc(0.35 + var(--lc-dim) * 0.55);
+  opacity: calc(0.5 + var(--lc-dim) * 0.42);
 }
 
 .lc-glow {
