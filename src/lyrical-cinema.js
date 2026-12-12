@@ -770,6 +770,7 @@
           const box = cameraBox();
           if (!picked || !box) {
             camFollow = false;
+            camTravel = null;
             setCamera(0, 0, 1, true);
             return;
           }
@@ -777,6 +778,7 @@
           const Z = Math.min(maxScale, (W * 0.8) / Math.max(1, box.bw), (H * 0.62) / Math.max(1, box.bh));
           if (Z < 1.3) {
             camFollow = false;
+            camTravel = null;
             setCamera(0, 0, 1, true);
             return;
           }
@@ -828,6 +830,7 @@
           return;
         }
         if (mode === "stream") {
+          camTravel = null;
           const box = cameraBox();
           if (box) {
             const scale = Math.max(0.5, Math.min(1.4, W / Math.max(1, box.bw * 1.15), H / Math.max(1, box.bh * 1.15)));
