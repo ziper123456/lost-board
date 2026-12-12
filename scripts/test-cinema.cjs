@@ -76,6 +76,39 @@ assert.ok(prepped.some((l) => l.chorus));
 assert.ok(prepped.some((l) => l.sec && l.sec.type));
 assert.ok(prepped.length >= raw.length);
 
+// prep: credits are filtered in every supported script, close lines merge
+const creditFiltered = Core.prepLines(
+  [
+    { t_ms: 0, text: "作词: Someone" },
+    { t_ms: 500, text: "كلمات: Someone" },
+    { t_ms: 1000, text: "מילים: Someone" },
+    { t_ms: 1500, text: "Producer: Someone" },
+    { t_ms: 2000, text: "actual lyric" },
+  ],
+  10000
+);
+assert.deepStrictEqual(
+  creditFiltered.map((l) => l.text),
+  ["actual lyric"]
+);
+const merged = Core.prepLines(
+  [
+    { t_ms: 0, text: "first" },
+    { t_ms: 200, text: "second" },
+  ],
+  10000
+);
+assert.strictEqual(merged.length, 1);
+assert.strictEqual(merged[0].text, "first second");
+
+// sections expose the original region and choreography metadata
+assert.deepStrictEqual(Core.sceneRegion({ type: "chorus", num: 1 }), { x: 0, y: 0, w: 1, h: 1 });
+assert.deepStrictEqual(Core.sceneRegion({ type: "bridge", num: 1 }), { x: 0.27, y: 0.2, w: 0.46, h: 0.6 });
+const scene = Core.sceneFor("chorus");
+assert.strictEqual(scene.push, 0.05);
+assert.strictEqual(scene.cut, "burst");
+assert.strictEqual(scene.kick, 1.6);
+
 // semantic word FX
 assert.strictEqual(Core.wordFxKind("burning"), "shake");
 assert.strictEqual(Core.wordFxKind("falling"), "fall");

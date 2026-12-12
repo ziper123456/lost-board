@@ -792,37 +792,85 @@ function compRing(words){
     bookends: (n) => n >= 3 && n <= 9,
     diamond: (n) => n >= 4 && n <= 12,
     ring: (n) => n >= 4 && n <= 7,
-    initial: (n) => n >= 2 && n <= 12,
+    initial: (n, words) =>
+      n >= 2 &&
+      n <= 12 &&
+      /^[\p{L}\p{N}]/u.test((words && words[0]) || "") &&
+      !RTL.test((words || []).join(" ")),
   };
 
-  // Scene pools from the original choreography. Regions/camera are handled by
-  // the host; layouts/themes drive the line.
+  // Scene pools and palette/choreography metadata from the original.
   const SCENES = {
     verse: {
+      region: (n) => (n % 2 ? { x: 0.04, y: 0.06, w: 0.64, h: 0.88 } : { x: 0.32, y: 0.06, w: 0.64, h: 0.88 }),
       layouts: ["flow", "stair", "split", "column", "grid", "caps", "initial", "climb", "sandwich", "typewriter", "quote", "corner", "tilt"],
       themes: ["fade", "rise", "wipe", "slam", "skew", "fly"],
+      sat: 0.55,
+      light: 0.85,
+      bg: 0.8,
+      pan: 0.035,
+      push: 0.03,
+      kick: 0.8,
       chaos: 0.6,
+      hue: 0,
     },
     pre: {
+      region: () => ({ x: 0.14, y: 0.1, w: 0.72, h: 0.8 }),
       layouts: ["center", "stack", "zigzag", "flow", "arc", "pyramid", "climb", "wave", "echo", "fan", "diamond"],
       themes: ["zoom", "stretch", "pop", "iris"],
+      sat: 0.8,
+      light: 1,
+      bg: 0.95,
+      pan: 0,
+      push: 0.09,
+      kick: 1,
       chaos: 0.8,
+      hue: 0,
+      ramp: true,
     },
     chorus: {
+      region: () => ({ x: 0, y: 0, w: 1, h: 1 }),
       layouts: ["hero", "stack", "diag", "cross", "frame", "tower", "flow", "arc", "pyramid", "billboard", "wave", "headline", "banners", "ransom", "bookends"],
       themes: ["collide", "slam", "gravity", "zoom", "flip", "split"],
+      sat: 1.15,
+      light: 1.35,
+      bg: 1.2,
+      pan: 0,
+      push: 0.05,
+      kick: 1.6,
       chaos: 1.2,
+      hue: 0,
+      cut: "burst",
     },
     bridge: {
+      region: () => ({ x: 0.27, y: 0.2, w: 0.46, h: 0.6 }),
       layouts: ["center", "hero", "flow", "column", "arc", "initial", "billboard", "mirror", "quote", "ring", "spiral"],
       themes: ["fade", "iris", "wave", "cascade", "orbit"],
+      sat: 0.5,
+      light: 0.6,
+      bg: 0.45,
+      pan: 0.015,
+      push: 0.06,
+      kick: 0.5,
       chaos: 0.2,
+      hue: -70,
+      cut: "dip",
     },
   };
+
+  function sceneFor(type) {
+    return (type && SCENES[type]) || null;
+  }
+
+  function sceneRegion(sec) {
+    const sc = sceneFor(sec && sec.type);
+    return sc ? sc.region((sec && sec.num) || 1) : { x: 0, y: 0, w: 1, h: 1 };
+  }
 
   function layoutFor(words, ctx, forced, prevLayout) {
     const n = words.length;
-    const fits = (L) => (FITS[L] ? FITS[L](n) : true);
+    const fits = (L) => (FITS[L] ? FITS[L](n, words, ctx) : true);
+    if (ctx.adlibOnly) return "center";
     if (forced && forced !== "auto" && forced !== "classic" && COMPS[forced]) {
       return fits(forced) ? forced : "flow";
     }
@@ -838,7 +886,9 @@ function compRing(words){
       }
     }
     const h = hashStr(words.join(" ").toLowerCase());
-    const chaosEff = Math.max(0, Math.min(1, Number(ctx.chaos) || 0));
+    let chaosEff = Math.max(0, Math.min(1, Number(ctx.chaos) || 0));
+    const scc = ctx.sec && SCENES[ctx.sec.type];
+    if (scc) chaosEff = Math.min(1, chaosEff * scc.chaos);
     if (chaosEff > 0 && n >= 3 && !(ctx.dur && ctx.dur < 1.5) && h % 100 < chaosEff * 100) {
       const pool = ["zigzag", "cross", "frame", "tower", "chaos"].filter(fits);
       if (pool.length) {
@@ -1069,7 +1119,7 @@ function compRing(words){
 
   function prepLines(lines, durationMs) {
     const CREDIT =
-      /^(producer|produced by|composer|composed by|lyricist|lyrics by|lyrics|written by|arranged by|mixed by|mastered by|mix|master|artist|album|title)\b/i;
+      /^(作词|作曲|编曲|制作|监制|混音|母带|和声|吉他|贝斯|鼓|录音|弦乐|出品|发行|producer|produced by|composer|composed by|lyricist|lyrics by|lyrics|written by|arrange|arranged by|mix|mixed by|master|كلمات|ألحان|الحان|توزيع|غناء|مكساج|ماستر|מילים|לחן|עיבוד)[^:：]{0,14}[:：]/i;
     const src = [];
     for (const L0 of lines || []) {
       if (L0.text && CREDIT.test(String(L0.text).trim())) continue;
@@ -1150,20 +1200,13 @@ function compRing(words){
     return fin.filter((L) => !durationMs || L.t_ms < durationMs + 15000);
   }
 
-  const SCENE_REGIONS = {
-    verse: (num) => (num % 2 ? { x: 0.04, y: 0.06, w: 0.64, h: 0.88 } : { x: 0.32, y: 0.06, w: 0.64, h: 0.88 }),
-    pre: () => ({ x: 0.14, y: 0.1, w: 0.72, h: 0.8 }),
-    chorus: () => ({ x: 0, y: 0, w: 1, h: 1 }),
-    bridge: () => ({ x: 0.27, y: 0.2, w: 0.46, h: 0.6 }),
-  };
-
   function composeLine(text, opts) {
     const o = opts || {};
     const words = tokenize(text);
     if (!words.length) return { layout: "", units: [], words: [] };
     const baseW = Number(o.W) || 1920;
     const baseH = Number(o.H) || 1080;
-    const region = o.sec && o.region !== false && SCENE_REGIONS[o.sec.type] ? SCENE_REGIONS[o.sec.type](o.sec.num || 1) : { x: 0, y: 0, w: 1, h: 1 };
+    const region = o.sec && o.region !== false ? sceneRegion(o.sec) : { x: 0, y: 0, w: 1, h: 1 };
     W = baseW * region.w;
     H = baseH * region.h;
     measureImpl = o.measure || null;
@@ -1195,6 +1238,7 @@ function compRing(words){
       chorus: !!o.chorus,
       rep: o.repetition || 0,
       k: o.k || 0,
+      adlibOnly: !!o.adlibOnly,
       sec: o.sec || null,
       text: text,
     };
@@ -1390,6 +1434,8 @@ function compRing(words){
     wordFxKind,
     resetStream,
     sceneLayouts: SCENES,
+    sceneFor,
+    sceneRegion,
     transitionIn,
     tokenize,
     measure: fallbackMeasure,

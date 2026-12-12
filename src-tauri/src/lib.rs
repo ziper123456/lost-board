@@ -2784,7 +2784,12 @@ fn parse_lrclib_record(v: &serde_json::Value, source: &str) -> Option<(LyricsRes
     let mut synced = parse_lrc(synced_raw);
     if let Some(raw) = v.get("lyricsfile").and_then(|x| x.as_str()) {
         let worded = parse_lyricsfile(raw);
-        if worded.iter().any(|l| l.words.as_ref().map(|w| !w.is_empty()).unwrap_or(false)) {
+        let with_words = worded
+            .iter()
+            .filter(|l| l.words.as_ref().map(|w| !w.is_empty()).unwrap_or(false))
+            .count();
+        // The original only trusts the lyricsfile when most lines are word-timed.
+        if !worded.is_empty() && with_words * 2 >= worded.len() {
             synced = worded;
         }
     }
@@ -6577,6 +6582,28 @@ mod srs_tests {
         assert_eq!(words[1].t_ms, 1400);
     }
 
+
+    #[test]
+    fn lyricsfile_word_timings_need_most_lines_timed() {
+        // Only one of three lines word-timed: fall back to the regular synced LRC.
+        let sparse = serde_json::json!({
+            "syncedLyrics": "[00:00.00]first\n[00:01.00]second",
+            "plainLyrics": "",
+            "lyricsfile": "lines:\n  - text: first\n    start_ms: 0\n    words:\n      - text: first\n        start_ms: 0\n  - text: second\n    start_ms: 1000\n  - text: third\n    start_ms: 2000\n"
+        });
+        let (sparse, _) = parse_lrclib_record(&sparse, "lrclib").unwrap();
+        assert_eq!(sparse.synced.len(), 2);
+        assert!(sparse.synced.iter().all(|l| l.words.is_none()));
+
+        // All lines word-timed: use the lyricsfile timings.
+        let full = serde_json::json!({
+            "syncedLyrics": "[00:00.00]first\n[00:01.00]second",
+            "plainLyrics": "",
+            "lyricsfile": "lines:\n  - text: first\n    start_ms: 0\n    words:\n      - text: first\n        start_ms: 0\n  - text: second\n    start_ms: 1000\n    words:\n      - text: second\n        start_ms: 1000\n"
+        });
+        let (full, _) = parse_lrclib_record(&full, "lrclib").unwrap();
+        assert!(full.synced.iter().all(|l| l.words.as_ref().map(|w| !w.is_empty()).unwrap_or(false)));
+    }
 
     #[test]
     fn clean_title_strips_qualifiers() {

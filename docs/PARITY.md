@@ -14,9 +14,9 @@
 
 | Measure | Score |
 |---|---|
-| **Visual/layout core** (compositions, typography, timing, carry, art direction) | **~96%** |
-| **In-scope weighted parity** (everything except multi-screen and extra providers) | **79.4%** |
-| **Full original surface** (including excluded multi-screen/providers) | **~74%** |
+| **Visual/layout core** (compositions, typography, timing, carry, art direction) | **~97%** |
+| **In-scope weighted parity** (everything except multi-screen and extra providers) | **82.1%** |
+| **Full original surface** (including excluded multi-screen/providers) | **~76%** |
 
 The in-scope number is lower than the visual number because camera choreography, audio
 analysis, mood APIs and autosync are still substantially incomplete.
@@ -28,10 +28,10 @@ Weighted score uses these category weights (sum = 100):
 | Layouts, director, measurement, fit/declutter | 15 | 100% | 15.00 | `██████████` |
 | Transition entrances | 7 | 100% | 7.00 | `██████████` |
 | Transition exits | 4 | 100% | 4.00 | `██████████` |
-| Line lifecycle, lead, word visibility, retirement | 8 | 90% | 7.20 | `█████████░` |
-| Lyrics data + word timing + prep | 7 | 90% | 6.30 | `█████████░` |
-| Shared-word carry + semantic word FX | 5 | 90% | 4.50 | `█████████░` |
-| Sections, regions, choreography | 7 | 90% | 6.30 | `█████████░` |
+| Line lifecycle, lead, word visibility, retirement | 8 | 100% | 8.00 | `██████████` |
+| Lyrics data + word timing + prep | 7 | 100% | 7.00 | `██████████` |
+| Shared-word carry + semantic word FX | 5 | 100% | 5.00 | `██████████` |
+| Sections, regions, choreography | 7 | 100% | 7.00 | `██████████` |
 | Camera modes + follow/stream choreography | 12 | 78% | 9.36 | `████████░░` |
 | Audio analysis + reactivity | 12 | 45% | 5.40 | `████░░░░░░` |
 | Mood engine (Deezer/Last.fm/live energy) | 5 | 30% | 1.50 | `███░░░░░░░` |
@@ -39,7 +39,7 @@ Weighted score uses these category weights (sum = 100):
 | HUD, clock, settings, presets | 6 | 80% | 4.80 | `████████░░` |
 | Performance, low-power, self-healing | 3 | 70% | 2.10 | `███████░░░` |
 | Autosync | 2 | 0% | 0.00 | `░░░░░░░░░░` |
-| **Total** | **100** | | **79.41%** | **`████████░░`** |
+| **Total** | **100** | | **82.11%** | **`████████░░`** |
 
 ## Property-by-property comparison (`project.json`)
 
@@ -51,8 +51,8 @@ Weighted score uses these category weights (sum = 100):
 | `layout` | auto + 37 named layouts | auto + 38 compos (incl. extra `scatter`) | ✅ | 100% |
 | `transition` | mixed/energetic/smooth/letters + 22 themes | same pools + 22 themes | ✅ | 90% |
 | `chaos` | 0–100 share of unconventional layouts | implemented, section mood scales it | ✅ | 100% |
-| `carry` | shared words travel between lines | implemented, skipped on immediate repeats | ✅ | 95% |
-| `choreo` | section scenes + camera choreography | toggle, sections, regions, camera push/pan | ✅ | 92% |
+| `carry` | shared words travel between lines | carried units keep the previous geometry, hide the old unit, use the carry ease | ✅ | 100% |
+| `choreo` | section scenes + camera choreography | section scenes, exact regions, palette/cuts, push/pan, chaos multiplier | ✅ | 100% |
 
 ### Camera
 
@@ -163,19 +163,52 @@ hot word at timestamp, retire old line, carry, break lines.
 
 | Feature | Status | Notes |
 |---|---|---|
-| Line entrance lead | ✅ | 0.5 s gaps / 0.22 s adjacent |
-| Unit entry lead | ✅ | Based on transition duration |
+| Line entrance lead | ✅ | 0.5 s for gaps, none for adjacent lines |
+| Unit entry lead | ✅ | Computed from each unit's CSS transition duration + delay |
 | Word visible 120 ms early | ✅ | `pos + 0.12 >= word.t` |
 | Hot word at timestamp | ✅ | Semantic FX trigger |
 | Tiny backward-wobble guard | ✅ | No line regression on jitter |
 | Real seek backward rebuild | ✅ | >4 s backward |
 | Previous-line retirement | ✅ | Immediate for adjacent; exit for gaps |
-| Carry unresolved units on retire | ⛔ | Original reveals missing words during exit |
+| Carry unresolved units on retire | ✅ | Every unreached unit/word is revealed before the exit |
 | Designed instrumental breaks | ✅ | `· · ·` pulse |
 | Idle clock mode | ✅ | Large centered clock |
 | Progress bar / sync bar | ✅ | Now-playing card + ±100 ms/reset/reload/hide |
 
-Coverage: **90%**.
+Coverage: **100%**.
+
+### Shared-word carry / semantic word FX
+
+| Feature | Status | Notes |
+|---|---|---|
+| Shared-word carry | ✅ | Matching units start from the previous unit's position and size |
+| Old unit hand-off | ✅ | Source unit is hidden once the new one takes over |
+| Carry easing | ✅ | 0.75 s `cubic-bezier(.65,0,.25,1)` |
+| Repeat guard | ✅ | No carry when >60% of the new line repeats the previous |
+| Perspective guard | ✅ | No carry into 3D flip/swing entrances |
+| `WORD_FX` keyword map | ✅ | All ten semantic families |
+| Held-note swell | ✅ | Words swell for the length of the note |
+| Belted-word boost | ✅ | Audio mid-band swell above 0.72 |
+| Boom flash | ✅ | Glow impact on explosion words |
+
+Coverage: **100%**.
+
+### Sections / regions / choreography
+
+| Feature | Status | Notes |
+|---|---|---|
+| Section detection | ✅ | Exact block split, chorus/pre/bridge rules |
+| Section layout pools | ✅ | Verse / pre / chorus / bridge |
+| Section theme pools | ✅ | Mixed mode follows the scene pools |
+| Region rectangles | ✅ | Exact verse/pre/chorus/bridge sub-rects |
+| Scene palette | ✅ | Hue/saturation/lightness shifts from the album colour |
+| Section cuts | ✅ | Chorus burst and bridge dip |
+| Push / pan choreography | ✅ | Exact scene push/pan ramp when the camera is off |
+| Scene chaos multiplier | ✅ | Section chaos scales the controlled-chaos share |
+| Choreography toggle | ✅ | Regions/cuts/push/pan disabled cleanly |
+| Multi-screen scene layout | ⛔ | App-tab-only decision |
+
+Coverage: **100% of in-scope items**.
 
 ### Lyrics data / timing
 
@@ -184,20 +217,21 @@ Coverage: **90%**.
 | LRCLIB synced + plain | ✅ | Rust cache, negatives |
 | lyrics.ovh plain fallback | ✅ | Rust |
 | Enhanced LRC word tags | ✅ | Rust → `LyricsLine.words` |
-| LRCLIB `lyricsfile` word timing | ✅ | YAML parser in Rust |
-| Local `.lrc` import | ✅ | Native picker, local wins |
+| LRCLIB `lyricsfile` word timing | ✅ | YAML parser, trusted when ≥50% of lines are word-timed |
+| Local `.lrc` import | ✅ | Native picker, enhanced tags, local wins |
 | Word-time estimator | ✅ | 72% line span, length weighted |
-| Credit-line filtering | ✅ | Prep filter |
-| Ad-lib extraction | ✅ | Notes |
-| Long-line split | ✅ | Two beats |
+| Credit-line filtering | ✅ | Latin, CJK, Arabic and Hebrew role prefixes |
+| Ad-lib extraction | ✅ | Parenthesised notes |
+| Close-line merge | ✅ | Lines under 350 ms apart |
+| Long-line split | ✅ | >14 words, two beats with word timings |
 | Chorus/repetition detection | ✅ | `chorus`, `rep` |
-| Section marking | ✅ | verse/pre/chorus/bridge |
+| Section marking | ✅ | Exact block/chorus/pre/bridge algorithm |
 | Instrumental break insertion | ✅ | >9 s gaps |
-| NetEase / Kugou / YRC / KRC | ⛔ | Excluded by decision |
-| Autosync | ⛔ | Not implemented |
-| Translation | ✅ | Existing opencode/DeepL pipeline (not in original) |
+| NetEase / Kugou / YRC / KRC | ⛔ | Deliberately out of scope |
+| Autosync | ⛔ | Deliberately out of scope |
+| Translation | ✅ | Existing opencode/DeepL pipeline (extra) |
 
-Coverage: **90%** (excluding providers/autosync).
+Coverage: **100% of in-scope items** (providers/autosync excluded by decision).
 
 ### Camera
 
@@ -331,7 +365,6 @@ Coverage: **70%**.
 2. **Canvas journey mode** — keep lines parked on a song canvas and travel the camera between them.
 3. **Letter-hole dive** — fly through a glyph’s counter into the next line.
 4. **Held-note drift** — keep the follow camera gliding during long word holds.
-5. **Retire unresolved units visibly** on gap exits.
 
 ### P1 — audio/mood depth
 
