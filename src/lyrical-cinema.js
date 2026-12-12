@@ -188,6 +188,7 @@
       let units = [];
       let wordSpans = [];
       let lastHot = null;
+      let currentSec = null;
       const audio = { low: 0, mid: 0, high: 0, rms: 0, avg: 0, lastKick: 0 };
       let unlistenSpectrum = null;
       let animation = 0;
@@ -397,7 +398,14 @@
       function applyCamera(W, H) {
         stage.style.transformOrigin = "0 0";
         root.classList.toggle("lc-drift", s.camera === "drift" && !reduced);
+        currentSec = currentSec || null;
         if (!units.length) return;
+        const cam =
+          s.camera === "auto"
+            ? currentSec && currentSec.type === "verse"
+              ? "subtle"
+              : "follow"
+            : s.camera;
         const boxes = units
           .filter((u) => u.on || true)
           .map((u) => {
@@ -414,7 +422,7 @@
         const y1 = Math.max(...boxes.map((b) => b.y1));
         const cx = (x0 + x1) / 2;
         const cy = (y0 + y1) / 2;
-        if (s.camera === "follow" || s.camera === "auto" || s.camera === "stream") {
+        if (cam === "follow" || cam === "stream") {
           const bw = Math.max(1, x1 - x0);
           const bh = Math.max(1, y1 - y0);
           const scale = Math.min(1.55, W / (bw * 1.1), H / (bh * 1.1));
@@ -422,11 +430,13 @@
             scale > 1.06
               ? `translate(${(W / 2 - cx * scale).toFixed(1)}px, ${(H / 2 - cy * scale).toFixed(1)}px) scale(${scale.toFixed(3)})`
               : "none";
-        } else if (s.camera === "subtle") {
+        } else if (cam === "subtle") {
           stage.style.transform = "scale(1.025)";
-        } else if (s.camera === "vertical") {
+        } else if (cam === "vertical") {
           stage.style.transform = "none";
-          stage.classList.add("lc-vertical");
+          try {
+            stage.animate([{ translate: "0 5vh" }, { translate: "0 0" }], { duration: 700, easing: "cubic-bezier(.2,.8,.3,1)" });
+          } catch {}
         } else {
           stage.style.transform = "none";
           stage.classList.remove("lc-vertical");
@@ -472,6 +482,7 @@
         const fast = lineOut > 0 && lineOut < 2.4 ? Math.max(0.28, lineOut / 2.4) : 1;
 
         const oldRecs = units;
+        currentSec = line.sec || null;
         const outgoing = lineEl;
         if (outgoing) exitLine(outgoing, lineTheme, W, H, fast);
         lineTheme = theme;
