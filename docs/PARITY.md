@@ -4,7 +4,7 @@
 > **LyricalCinema** app tab.
 >
 > Reference: `C:\Program Files (x86)\Steam\steamapps\workshop\content\431960\3837239839`
-> (`index.html`, `project.json`). Code snapshot: `14792c0` on `feat/lyrical-cinema`.
+> (`index.html`, `project.json`). Code snapshot: `ad2e5d5` on `feat/lyrical-cinema`.
 > Updated: 2026-12-12.
 >
 > Percentages are **coverage estimates**, not line counts. A feature at 100% means the
@@ -402,6 +402,7 @@ None. Camera, lifecycle, transitions, layouts, audio reactions, autosync and moo
 | `e2a6a63` | Gate beat camera moves to subtle/tiktok, held-note drift, stream wheel rotation |
 | `3d02f99` | Canvas journey, glyph-counter dives; camera category complete |
 | `14792c0` | Autosync estimator/UI, Deezer + Last.fm mood, darkness accent and live energy |
+| `ad2e5d5` | Canvas colour blobs, exact presets, debug HUD and self-healing loop |
 
 ## Verification
 
