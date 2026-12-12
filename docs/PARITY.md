@@ -214,10 +214,10 @@ Coverage: **100% of in-scope items**.
 
 | Feature | Status | Notes |
 |---|---|---|
-| LRCLIB synced + plain | ✅ | Rust cache, negatives |
+| LRCLIB synced + plain | ✅ | Exact get, then search prefers a word-synced entry over a closer plain/promo match |
 | lyrics.ovh plain fallback | ✅ | Rust |
 | Enhanced LRC word tags | ✅ | Rust → `LyricsLine.words` |
-| LRCLIB `lyricsfile` word timing | ✅ | YAML parser, trusted when ≥50% of lines are word-timed |
+| LRCLIB `lyricsfile` word timing | ✅ | Rebuilds word tokens (hyphen pieces included), trusted when ≥50% of lines are word-timed |
 | Local `.lrc` import | ✅ | Native picker, enhanced tags, local wins |
 | Word-time estimator | ✅ | 72% line span, length weighted |
 | Credit-line filtering | ✅ | Latin, CJK, Arabic and Hebrew role prefixes |

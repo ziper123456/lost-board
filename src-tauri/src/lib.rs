@@ -2723,42 +2723,89 @@ fn parse_lyricsfile(raw: &str) -> Vec<LyricsLine> {
         let Some(t) = line.get("start_ms").and_then(yaml_u64) else {
             continue;
         };
-        let text = line
+        let raw_text = line
             .get("text")
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .trim()
             .to_string();
-        if text.is_empty() {
+        if raw_text.is_empty() {
             continue;
         }
-        let mut words = Vec::new();
+        let mut pieces: Vec<LyricWord> = Vec::new();
+        let mut cur = String::new();
+        let mut cur_t: Option<u64> = None;
+        let flush = |cur: &mut String, cur_t: &mut Option<u64>, pieces: &mut Vec<LyricWord>| {
+            if cur.is_empty() {
+                return;
+            }
+            if let Some(t) = cur_t.take() {
+                pieces.push(LyricWord {
+                    t_ms: t,
+                    text: std::mem::take(cur),
+                });
+            }
+        };
         if let Some(list) = line.get("words").and_then(|v| v.as_sequence()) {
             for word in list {
                 let Some(wt) = word.get("start_ms").and_then(yaml_u64) else {
                     continue;
                 };
-                let wtext = word
-                    .get("text")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .trim()
-                    .to_string();
-                if !wtext.is_empty() {
-                    words.push(LyricWord {
-                        t_ms: wt,
-                        text: wtext,
-                    });
+                let wtext = word.get("text").and_then(|v| v.as_str()).unwrap_or("");
+                if wtext.is_empty() {
+                    continue;
+                }
+                if wtext.chars().next().map(|c| c.is_whitespace()).unwrap_or(false) {
+                    flush(&mut cur, &mut cur_t, &mut pieces);
+                }
+                let parts: Vec<&str> = wtext.split_whitespace().collect();
+                for (idx, part) in parts.iter().enumerate() {
+                    if idx > 0 {
+                        flush(&mut cur, &mut cur_t, &mut pieces);
+                    }
+                    if cur.is_empty() {
+                        cur_t = Some(wt);
+                    }
+                    cur.push_str(part);
+                }
+                if wtext.chars().last().map(|c| c.is_whitespace()).unwrap_or(false) {
+                    flush(&mut cur, &mut cur_t, &mut pieces);
                 }
             }
         }
-        // Only trust word timings when they line up with the line's token count;
-        // otherwise the frontend's estimate is safer.
-        let token_count = text.split_whitespace().count();
-        let words = if !words.is_empty() && words.len() == token_count {
-            Some(words)
+        flush(&mut cur, &mut cur_t, &mut pieces);
+        // Only trust word timings when they line up with the line's token count.
+        let token_count = raw_text.split_whitespace().count();
+        // Some files omit the trailing spaces; fall back to one token per word.
+        if pieces.len() != token_count {
+            let mut simple: Vec<LyricWord> = Vec::new();
+            if let Some(list) = line.get("words").and_then(|v| v.as_sequence()) {
+                for word in list {
+                    let Some(wt) = word.get("start_ms").and_then(yaml_u64) else {
+                        continue;
+                    };
+                    let wtext = word.get("text").and_then(|v| v.as_str()).unwrap_or("");
+                    for part in wtext.split_whitespace() {
+                        simple.push(LyricWord {
+                            t_ms: wt,
+                            text: part.to_string(),
+                        });
+                    }
+                }
+            }
+            if simple.len() == token_count {
+                pieces = simple;
+            }
+        }
+        let words = if !pieces.is_empty() && pieces.len() == token_count {
+            Some(pieces)
         } else {
             None
+        };
+        let text = if let Some(ref w) = words {
+            w.iter().map(|x| x.text.as_str()).collect::<Vec<_>>().join(" ")
+        } else {
+            raw_text
         };
         out.push(LyricsLine {
             t_ms: t,
@@ -2925,7 +2972,21 @@ async fn lyrics_get(
         if let Some(result) = hit.as_mut() {
             normalize_bilingual(result);
         }
-        return Ok(hit);
+        // Old caches could contain a plain-only match that hid a word-synced
+        // version. Retry those once; a still-plain result is stored with a
+        // "-plain" source so it is trusted afterwards.
+        let retry = hit
+            .as_ref()
+            .map(|r| {
+                r.synced.is_empty()
+                    && !r.instrumental
+                    && !r.plain.is_empty()
+                    && !r.source.ends_with("-plain")
+            })
+            .unwrap_or(false);
+        if !retry {
+            return Ok(hit);
+        }
     }
 
     let client = reqwest::Client::new();
@@ -2936,7 +2997,13 @@ async fn lyrics_get(
         result = lrclib_get(&client, &artist, &title, None, secs, timeout).await;
     }
 
-    if result.is_none() {
+    // A duration/album match can still be a plain-only promo entry. Search for
+    // a word-synced version whenever the exact match has no synced lyrics.
+    if result
+        .as_ref()
+        .map(|r| r.synced.is_empty() && !r.instrumental)
+        .unwrap_or(true)
+    {
         let search_title = clean_title(&title);
         let q = format!("{artist} {search_title}");
         if let Ok(resp) = client
@@ -2968,6 +3035,12 @@ async fn lyrics_get(
 
     if result.is_none() {
         result = lyrics_ovh_get(&client, &artist, &title, timeout).await;
+    }
+
+    if let Some(r) = result.as_mut() {
+        if r.synced.is_empty() && !r.instrumental && !r.plain.is_empty() && !r.source.ends_with("-plain") {
+            r.source.push_str("-plain");
+        }
     }
 
     {
@@ -6603,6 +6676,18 @@ mod srs_tests {
         });
         let (full, _) = parse_lrclib_record(&full, "lrclib").unwrap();
         assert!(full.synced.iter().all(|l| l.words.as_ref().map(|w| !w.is_empty()).unwrap_or(false)));
+    }
+
+    #[test]
+    fn lyricsfile_joins_hyphenated_word_pieces() {
+        let yaml = "lines:\n  - text: Jump ship in mid-ocean\n    start_ms: 0\n    words:\n      - text: 'Jump '\n        start_ms: 0\n      - text: 'ship '\n        start_ms: 100\n      - text: 'in '\n        start_ms: 200\n      - text: mid-\n        start_ms: 300\n      - text: ocean\n        start_ms: 400\n";
+        let lines = parse_lyricsfile(yaml);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].text, "Jump ship in mid-ocean");
+        let words = lines[0].words.as_ref().unwrap();
+        assert_eq!(words.len(), 4);
+        assert_eq!(words[3].text, "mid-ocean");
+        assert_eq!(words[3].t_ms, 300);
     }
 
     #[test]
