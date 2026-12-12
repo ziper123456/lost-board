@@ -133,6 +133,7 @@
           <div class="lc-scrim" aria-hidden="true"></div>
           <div class="lc-glow" aria-hidden="true"></div>
           <div class="lc-stage" role="region" aria-label="Kinetic lyrics"></div>
+          <div class="lc-idle-clock" hidden></div>
           <span class="lc-meas" aria-hidden="true"></span>
           <div class="lc-empty"></div>
           <div class="lc-hud">
@@ -174,6 +175,7 @@
       const nowEl = root.querySelector(".lc-now");
       const durEl = root.querySelector(".lc-dur");
       const clockEl = root.querySelector(".lc-clock");
+      const idleClockEl = root.querySelector(".lc-idle-clock");
       const offsetEl = root.querySelector(".lc-offset");
       const sourceEl = root.querySelector(".lc-source");
       const degradedEl = root.querySelector(".lc-degraded");
@@ -291,9 +293,16 @@
       function renderHud() {
         hud.hidden = !s.showInfo;
         const paused = !track || !track.playing;
-        const showClock = s.idleClock && paused && s.pauseMode === "clock";
-        clockEl.hidden = !showClock;
-        if (showClock) clockEl.textContent = clockText(s.clock24);
+        const bigClock = !!(s.idleClock && paused && s.pauseMode === "clock");
+        idleClockEl.hidden = !bigClock;
+        if (bigClock) {
+          idleClockEl.textContent = clockText(s.clock24);
+          clockEl.hidden = true;
+        } else {
+          const showClock = s.idleClock && paused && s.pauseMode === "clock";
+          clockEl.hidden = !showClock;
+          if (showClock) clockEl.textContent = clockText(s.clock24);
+        }
         root.classList.toggle("lc-paused", !!paused);
         root.classList.toggle("lc-pause-dim", !!paused && s.pauseMode === "dim");
         if (!track) {
@@ -476,6 +485,26 @@
         ) {
           blockStart--;
         }
+        if (!text) {
+          const old = lineEl;
+          if (old) {
+            old.style.transition = "opacity 0.12s ease";
+            old.style.opacity = "0";
+            setTimeout(() => old.remove(), 160);
+          }
+          lineEl = document.createElement("div");
+          lineEl.className = "lc-line";
+          const brk = document.createElement("div");
+          brk.className = "lc-break";
+          brk.innerHTML = "<span>·</span><span>·</span><span>·</span>";
+          lineEl.appendChild(brk);
+          stage.appendChild(lineEl);
+          units = [];
+          wordSpans = [];
+          lineIndex = index;
+          stage.style.transform = "none";
+          return;
+        }
         const W = stage.clientWidth || window.innerWidth;
         const H = stage.clientHeight || window.innerHeight;
         const composed = CoreRef.composeLine(text, {
@@ -516,6 +545,14 @@
         });
         const tokens = composed.words || CoreRef.tokenize(text);
         const times = CoreRef.wordTimesForLine(line, next, tokens).map((t) => t + totalOffset());
+        if (line.adlibOnly) {
+          for (const u of composed.units) {
+            if (u.deco) continue;
+            u.fs *= 0.6;
+            u.font = "f-serif";
+            u.mods = "";
+          }
+        }
         const theme = composed.theme || "fade";
         lastLayout = composed.layout;
         const lineOut = Math.max(0, (next ? Number(next.t_ms) - lineStart : 3000) / 1000);
@@ -651,6 +688,12 @@
           });
         }
         stage.appendChild(lineEl);
+        if (line.adlib) {
+          const note = document.createElement("div");
+          note.className = "lc-adlib";
+          note.textContent = line.adlib;
+          lineEl.appendChild(note);
+        }
         applyCamera(W, H);
         lineIndex = index;
       }

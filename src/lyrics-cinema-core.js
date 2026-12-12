@@ -821,8 +821,11 @@ function compRing(words){
   }
 
   function prepLines(lines, durationMs) {
+    const CREDIT =
+      /^(producer|produced by|composer|composed by|lyricist|lyrics by|lyrics|written by|arranged by|mixed by|mastered by|mix|master|artist|album|title)\b/i;
     const src = [];
     for (const L0 of lines || []) {
+      if (L0.text && CREDIT.test(String(L0.text).trim())) continue;
       const pv = src[src.length - 1];
       if (pv && L0.text && pv.text && !pv.inst && L0.t_ms - pv.t_ms < 350) {
         pv.text = pv.text + " " + L0.text;
@@ -933,6 +936,16 @@ function compRing(words){
     const composed = composeOne(words, base, o.prevLayout);
     composed.units = declutter(composed.units, words);
     FONT_BIAS = null;
+    if (RTL.test(text)) {
+      for (const u of composed.units) {
+        u.x = W - u.x;
+        if (u.r) u.r = -u.r;
+        if (u.from) {
+          u.from.x = W - u.from.x;
+          if (u.from.r) u.from.r = -u.from.r;
+        }
+      }
+    }
     const theme = pickTransition(text, o.theme || "mixed", base.rep, o.lastTheme, o.lowPower, o.sec);
     if (region.x || region.y) {
       const ox = baseW * region.x;

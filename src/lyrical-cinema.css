@@ -303,6 +303,57 @@
 
 .lc-clock[hidden] { display: none; }
 
+.lc-idle-clock {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: "Bahnschrift", "Segoe UI", system-ui, sans-serif;
+  font-size: clamp(72px, 16vmin, 260px);
+  font-weight: 300;
+  letter-spacing: -0.06em;
+  color: rgba(255, 255, 255, 0.86);
+  font-variant-numeric: tabular-nums;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.lc-idle-clock[hidden] { display: none; }
+
+.lc-break {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2em;
+  font-size: clamp(32px, 8vmin, 120px);
+  color: var(--lc-accent);
+  opacity: 0.55;
+  letter-spacing: 0.2em;
+}
+
+.lc-break span { animation: lc-break-pulse 2.4s ease-in-out infinite; }
+.lc-break span:nth-child(2) { animation-delay: 0.35s; }
+.lc-break span:nth-child(3) { animation-delay: 0.7s; }
+@keyframes lc-break-pulse {
+  0%, 100% { opacity: 0.25; transform: translateY(0); }
+  50% { opacity: 0.9; transform: translateY(-0.08em); }
+}
+
+.lc-adlib {
+  position: absolute;
+  right: 4%;
+  bottom: 16%;
+  max-width: 34%;
+  font-family: Georgia, "Times New Roman", serif;
+  font-style: italic;
+  font-size: clamp(14px, 2.1vmin, 30px);
+  color: rgba(255, 255, 255, 0.55);
+  text-align: right;
+  pointer-events: none;
+}
+
 .lc-empty {
   position: absolute;
   inset: 0;
