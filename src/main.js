@@ -1705,15 +1705,16 @@ function lyricalCinemaSettings() {
     cameraAmount: 50,
     choreo: true,
     background: "art",
+    bgColor: "#0f0f14",
     glow: true,
     flashes: true,
     autoAccent: true,
-    accent: "#ff9a62",
+    accent: "#ff4d6e",
     dim: 55,
     showInfo: true,
     idleClock: true,
     clock24: true,
-    pauseMode: "dim",
+    pauseMode: "clock",
     fpsCap: 30,
     lowPower: false,
     reduceMotion: "auto",
@@ -9427,7 +9428,7 @@ function renderCinemaSettings() {
   colour.className = "item-row";
   colour.innerHTML = `
     <label><input id="lc-autoaccent" type="checkbox" class="switch" ${s.autoAccent ? "checked" : ""} /> Album-art colour</label>
-    <label>Accent <input id="lc-accent" type="color" value="${escapeHtml(s.accent || "#ff9a62")}" /></label>
+    <label>Accent <input id="lc-accent" type="color" value="${escapeHtml(s.accent || "#ff4d6e")}" /></label>
     <label>Background
       <select id="lc-background">
         <option value="art" ${s.background === "art" ? "selected" : ""}>Blurred cover</option>
@@ -9438,7 +9439,7 @@ function renderCinemaSettings() {
         <option value="drift" ${s.background === "drift" ? "selected" : ""}>Drifting art</option>
       </select>
     </label>
-    <label>Background colour <input id="lc-bgcolor" type="color" value="${escapeHtml(s.bgColor || "#050507")}" /></label>
+    <label>Background colour <input id="lc-bgcolor" type="color" value="${escapeHtml(s.bgColor || "#0f0f14")}" /></label>
     <label><input id="lc-invert" type="checkbox" class="switch" ${s.invert ? "checked" : ""} /> Invert background</label>`;
   panel.appendChild(colour);
 

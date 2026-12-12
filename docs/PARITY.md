@@ -175,8 +175,9 @@ hot word at timestamp, retire old line, carry, break lines.
 | Real seek backward rebuild | ✅ | >4 s backward |
 | Previous-line retirement | ✅ | Immediate for adjacent; exit for gaps |
 | Carry unresolved units on retire | ✅ | Every unreached unit/word is revealed before the exit |
-| Designed instrumental breaks | ✅ | `· · ·` pulse |
-| Idle clock mode | ✅ | Large centered clock |
+| Intro / no-lyrics title | ✅ | Song title composed during intro and when no synced lyrics exist |
+| Designed instrumental breaks | ✅ | Title + artist composition, calm centre treatment |
+| Idle clock mode | ✅ | Time + weekday + date, centre/left/stack layout |
 | Progress bar / sync bar | ✅ | Now-playing card + ±100 ms/reset/reload/hide |
 
 Coverage: **100%**.

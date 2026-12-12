@@ -3135,6 +3135,11 @@ fn clean_title(title: &str) -> String {
         }
     }
     out.split_whitespace().collect::<Vec<_>>().join(" ")
+        .split(" - ")
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_string()
 }
 
 async fn lrclib_get(
@@ -6966,6 +6971,7 @@ mod srs_tests {
         assert_eq!(clean_title("Song (feat. Someone) [Remastered]"), "Song");
         assert_eq!(clean_title("A (Live) B"), "A B");
         assert_eq!(clean_title("Plain Title"), "Plain Title");
+        assert_eq!(clean_title("Song - Remastered 2011"), "Song");
         assert_eq!(clean_title("(Intro)"), "");
     }
 

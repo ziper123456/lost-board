@@ -337,6 +337,8 @@
       P.y = cy;
     }
     P.ex = Math.max(P.ex || -1e9, ...us.map((u) => u.x + (u.r === 90 ? u.fs * 0.5 : (measure(words[u.ids[0]], font).w * u.fs) / 200)));
+    P.x = Math.max(-W * 0.4, Math.min(W * 2.2, P.x));
+    P.y = Math.max(-H * 0.2, Math.min(H * 4, P.y));
     return { units: us, phase: ph, wheel };
   }
 
@@ -1033,11 +1035,15 @@ function compRing(words){
     letters: ["cascade", "wave"],
   };
 
-  function pickTransition(text, theme, rep, lastTheme, low, sec) {
+  function pickTransition(text, theme, rep, lastTheme, low, sec, mood) {
     if (low) return pick(["fade", "rise", "wipe"]);
     if (THEME_SETS[theme] && !["mixed", "energetic", "smooth", "letters"].includes(theme)) return theme;
     const name = THEME_SETS[theme] ? theme : "mixed";
     let set = THEME_SETS[name];
+    if (name === "mixed" && mood != null) {
+      if (mood < 0.35) set = THEME_SETS.smooth;
+      else if (mood > 0.66) set = THEME_SETS.energetic;
+    }
     if (name === "mixed" && sec && SCENES[sec.type]) set = SCENES[sec.type].themes;
     if (name === "mixed" && lastTheme && set.includes(lastTheme)) {
       const filtered = set.filter((t) => t !== lastTheme);
@@ -1224,7 +1230,7 @@ function compRing(words){
           fontBias: o.fontBias,
         });
         const units = streamed.units;
-        const theme = pickTransition(text, o.theme || "mixed", o.repetition || 0, o.lastTheme, o.lowPower, o.sec);
+        const theme = pickTransition(text, o.theme || "mixed", o.repetition || 0, o.lastTheme, o.lowPower, o.sec, o.mood);
         return {
           layout: "stream",
           units,
@@ -1264,7 +1270,7 @@ function compRing(words){
         }
       }
     }
-    const theme = pickTransition(text, o.theme || "mixed", base.rep, o.lastTheme, o.lowPower, o.sec);
+    const theme = pickTransition(text, o.theme || "mixed", base.rep, o.lastTheme, o.lowPower, o.sec, o.mood);
     if (region.x || region.y) {
       const ox = baseW * region.x;
       const oy = baseH * region.y;

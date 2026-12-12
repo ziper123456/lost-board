@@ -28,12 +28,12 @@
     cameraAmount: 50,
     choreo: true,
     background: "art",
-    bgColor: "#050507",
+    bgColor: "#0f0f14",
     invert: false,
     glow: true,
     flashes: true,
     autoAccent: true,
-    accent: "#ff9a62",
+    accent: "#ff4d6e",
     dim: 55,
     infoSize: 100,
     hudLift: 0,
@@ -41,7 +41,7 @@
     showInfo: true,
     idleClock: true,
     clock24: true,
-    pauseMode: "dim",
+    pauseMode: "clock",
     fpsCap: 30,
     lowPower: false,
     reduceMotion: "auto",
@@ -59,6 +59,12 @@
     const s = app.settings;
     for (const [k, v] of Object.entries(DEFAULTS)) {
       if (s[k] === undefined) s[k] = v;
+    }
+    if (!s.__replicaDefaults) {
+      if (s.accent === "#ff9a62") s.accent = "#ff4d6e";
+      if (s.bgColor === "#050507") s.bgColor = "#0f0f14";
+      if (s.pauseMode === "dim") s.pauseMode = "clock";
+      s.__replicaDefaults = true;
     }
     if (!["off", "auto", "drift", "subtle", "follow", "vertical", "stream"].includes(s.camera)) s.camera = "auto";
     return s;
@@ -203,6 +209,7 @@
       let wordSpans = [];
       let lastHot = null;
       let lastAimAt = 0;
+      let lastLightSize = 0;
       let lastDiveAt = -99999;
       let pendingDive = null;
       let currentSec = null;
@@ -232,6 +239,7 @@
       let camTravel = null;
       let camLastDir = null;
       let camHoldTimer = 0;
+      let streamPruneTimer = 0;
       const streamLive = [];
       const canvasLive = [];
       let canvasLastIdx = -9;
@@ -273,19 +281,23 @@
       let syncCalcAt = 0;
       const mood = { intensity: 0.5, dark: 0.5, bpm: 0, gain: null, tags: [], src: "", now: 0.5 };
       let moodToken = 0;
+      let moodRetried = false;
       let unlistenSpectrum = null;
       let animation = 0;
       let lastArt = "";
+      let lastClockKey = "";
       let frameAvg = 16;
       let lastFrame = 0;
       let lastDebugAt = 0;
       let lastSpectrumAt = 0;
       let healthTimer = 0;
       let healthHeals = 0;
+      let healthBadAt = 0;
       let lastLyricsRetry = 0;
       let degradedTicks = 0;
       let hiddenNotice = false;
       let lastSpotify = null;
+      let idleSince = performance.now();
       const clock = new CoreRef.LyricsClock();
 
       function measureText(text, font) {
@@ -426,6 +438,12 @@
           mood.tags = next.tags;
           mood.src = next.src;
           setAccent();
+          if (!next.src && !moodRetried) {
+            moodRetried = true;
+            setTimeout(() => {
+              if (track === t && !die()) void fetchMood(t);
+            }, 20000);
+          }
         } catch {}
       }
 
@@ -551,9 +569,13 @@
         }
         blobsEl.classList.add("lc-on");
         const cs = getComputedStyle(root);
-        const accent = cs.getPropertyValue("--lc-accent").trim() || s.accent || "#ff9a62";
+        const accent = cs.getPropertyValue("--lc-accent").trim() || s.accent || "#ff4d6e";
         const second = cs.getPropertyValue("--lc-accent-2").trim() || accent;
-        const cols = [accent, second, accent, second];
+        const third =
+          window.Colors && /^#[0-9a-f]{6}$/i.test(accent) && /^#[0-9a-f]{6}$/i.test(second)
+            ? window.Colors.mixHex(accent, second, 0.5)
+            : accent;
+        const cols = [accent, second, third, accent];
         const key = cols.join("|");
         const same = blobsEl.dataset.k === key && blobsEl.children.length === 4;
         if (!same) {
@@ -611,22 +633,22 @@
         renderBlobs(mode);
         if (mode === "solid") {
           bg.style.backgroundImage = "none";
-          bg.style.background = s.bgColor || "#050507";
+          bg.style.background = s.bgColor || "#0f0f14";
           return;
         }
         if (mode === "color") {
           bg.style.backgroundImage = "none";
-          bg.style.background = `linear-gradient(160deg, ${accent}55, ${s.bgColor || "#050507"} 72%)`;
+          bg.style.background = `linear-gradient(160deg, ${accent}55, ${s.bgColor || "#0f0f14"} 72%)`;
           return;
         }
         if (mode === "gradient") {
           bg.style.backgroundImage = "none";
-          bg.style.background = `radial-gradient(90% 90% at 50% 12%, ${accent}66, ${second}22 45%, ${s.bgColor || "#050507"} 78%)`;
+          bg.style.background = `radial-gradient(90% 90% at 50% 12%, ${accent}66, ${second}22 45%, ${s.bgColor || "#0f0f14"} 78%)`;
           return;
         }
         if (mode === "anim") {
           bg.style.backgroundImage = "none";
-          bg.style.background = `radial-gradient(60% 70% at 25% 30%, ${accent}55, transparent 70%), radial-gradient(55% 65% at 78% 70%, ${second}44, transparent 72%), ${s.bgColor || "#050507"}`;
+          bg.style.background = `radial-gradient(60% 70% at 25% 30%, ${accent}55, transparent 70%), radial-gradient(55% 65% at 78% 70%, ${second}44, transparent 72%), ${s.bgColor || "#0f0f14"}`;
           bg.classList.add("lc-bg-anim");
           return;
         }
@@ -640,25 +662,55 @@
         } else {
           lastArt = "";
           bg.style.backgroundImage = "none";
-          bg.style.background = `radial-gradient(80% 80% at 50% 20%, ${accent}44, ${s.bgColor || "#050507"} 70%)`;
+          bg.style.background = `radial-gradient(80% 80% at 50% 20%, ${accent}44, ${s.bgColor || "#0f0f14"} 70%)`;
         }
+      }
+
+      function renderIdleClock() {
+        const d = new Date();
+        let h = d.getHours();
+        const suf = h < 12 ? " AM" : " PM";
+        if (!s.clock24) h = h % 12 || 12;
+        const time = `${s.clock24 ? String(h).padStart(2, "0") : h}:${String(d.getMinutes()).padStart(2, "0")}${
+          s.clock24 ? "" : suf
+        }`;
+        const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+        const months = [
+          "January", "February", "March", "April", "May", "June",
+          "July", "August", "September", "October", "November", "December",
+        ];
+        const key = `${time}|${d.getDate()}`;
+        if (key === lastClockKey && idleClockEl.children.length) return;
+        lastClockKey = key;
+        const style = ["center", "left", "stack"][CoreRef.hashStr(key) % 3];
+        idleClockEl.dataset.style = style;
+        idleClockEl.innerHTML = `<span class="lc-idle-day">${days[d.getDay()]}</span><span class="lc-idle-time">${time}</span><span class="lc-idle-date">${d.getDate()} ${
+          months[d.getMonth()]
+        }</span>`;
       }
 
       function renderHud() {
         hud.hidden = !s.showInfo;
+        const nowMs = performance.now();
         const paused = !track || !track.playing;
-        const bigClock = !!(s.idleClock && paused && s.pauseMode === "clock");
+        const dimHold =
+          paused &&
+          !!track &&
+          s.pauseMode === "dim" &&
+          !!(lyrics && lyrics.synced && lyrics.synced.length) &&
+          nowMs - idleSince < 300000;
+        const idle = !!(s.idleClock && nowMs - idleSince > 3000 && (!track || (paused && !dimHold)));
+        const bigClock = idle;
         idleClockEl.hidden = !bigClock;
         if (bigClock) {
-          idleClockEl.textContent = clockText(s.clock24);
+          renderIdleClock();
           clockEl.hidden = true;
         } else {
-          const showClock = s.idleClock && paused && s.pauseMode === "clock";
-          clockEl.hidden = !showClock;
-          if (showClock) clockEl.textContent = clockText(s.clock24);
+          clockEl.hidden = true;
         }
-        root.classList.toggle("lc-paused", !!paused);
-        root.classList.toggle("lc-pause-dim", !!paused && s.pauseMode === "dim");
+        root.classList.toggle("lc-paused", !!paused && !idle);
+        root.classList.toggle("lc-pause-dim", !!paused && !idle && s.pauseMode === "dim");
+        if (idle && lineEl) clearStage();
         if (!track) {
           titleEl.textContent = "";
           artistEl.textContent = "";
@@ -669,11 +721,14 @@
         }
         titleEl.textContent = track.title || "Unknown title";
         artistEl.textContent = track.artist || "";
-        durEl.textContent = fmtTime(track.duration_ms);
         sourceEl.textContent = track.source === "Spotify" ? "Spotify" : track.source ? "System media" : "";
+        const span = lyrics && lyrics.spanMs ? lyrics.spanMs : 0;
+        const durMs =
+          span > 30000 && (!track.duration_ms || track.duration_ms > span * 1.6) ? span : track.duration_ms || 0;
+        durEl.textContent = fmtTime(durMs);
         const now = clock.position(performance.now());
         nowEl.textContent = fmtTime(now);
-        progress.style.width = `${track.duration_ms ? Math.min(100, (now / track.duration_ms) * 100) : 0}%`;
+        progress.style.width = `${durMs ? Math.min(100, (now / durMs) * 100) : 0}%`;
       }
 
       function renderDebugHud(now) {
@@ -702,13 +757,18 @@
       function healthTick() {
         if (die()) return;
         const now = performance.now();
+        if (now - healthBadAt < 5000) return;
         if (track && track.playing) {
           if (lyrics && lyrics.synced && lyrics.synced.length) {
             if (lineIndex >= 0) {
               const L = lyrics.synced[lineIndex];
               if (L && L.text && (!lineEl || !lineEl.isConnected || (!units.length && !streamLive.length))) {
                 healthHeals++;
-                buildLine(lineIndex);
+                try {
+                  buildLine(lineIndex);
+                } catch {
+                  healthBadAt = now;
+                }
               }
             }
             if (s.reactivity > 0 && now - lastSpectrumAt > 3500) {
@@ -716,6 +776,17 @@
               lastSpectrumAt = now;
               void ctx.native.cinemaAudioStart?.().catch(() => {});
             }
+          } else if (!hiddenNotice && track.title && lineIndex !== -1 && !lineEl) {
+            try {
+              buildLine(-1);
+            } catch {
+              healthBadAt = now;
+            }
+          }
+          if ((!lyrics || !lyrics.synced || !lyrics.synced.length) && !hiddenNotice && now - lastLyricsRetry > 60000) {
+            lastLyricsRetry = now;
+            healthHeals++;
+            void loadLyrics(track);
           } else if (!empty.hidden && now - lastLyricsRetry > 60000) {
             lastLyricsRetry = now;
             healthHeals++;
@@ -920,6 +991,34 @@
         return { x0, x1, y0, y1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, bw: x1 - x0, bh: y1 - y0 };
       }
 
+      function clampCameraTarget(tx, ty, scale) {
+        const box = cameraBox();
+        if (!box || !Number.isFinite(tx) || !Number.isFinite(ty)) return { tx, ty };
+        const s = Math.max(0.05, scale || 1);
+        const margin = Math.min(W2 || 1, H2 || 1) * 0.045;
+        let nx = tx;
+        let ny = ty;
+        const left = tx + box.x0 * s;
+        const right = tx + box.x1 * s;
+        if (box.bw * s <= W2 - margin * 2) {
+          if (left < margin) nx += margin - left;
+          else if (right > W2 - margin) nx -= right - (W2 - margin);
+        } else {
+          const cx = tx + box.cx * s;
+          nx += W2 / 2 - cx;
+        }
+        const top = ty + box.y0 * s;
+        const bottom = ty + box.y1 * s;
+        if (box.bh * s <= H2 - margin * 2) {
+          if (top < margin) ny += margin - top;
+          else if (bottom > H2 - margin) ny -= bottom - (H2 - margin);
+        } else {
+          const cy = ty + box.cy * s;
+          ny += H2 / 2 - cy;
+        }
+        return { tx: nx, ty: ny };
+      }
+
       function setCamera(tx, ty, scale, instant, dur) {
         camBase = { tx, ty, scale };
         camZ = scale;
@@ -969,6 +1068,22 @@
         }
         canvasLastIdx = -9;
         canvasLimit = 0;
+      }
+
+      function pruneCanvas() {
+        if (!canvasLive.length) return;
+        const sb = stage.getBoundingClientRect();
+        for (let i = canvasLive.length - 1; i >= 0; i--) {
+          const el = canvasLive[i].el;
+          const r = el.getBoundingClientRect();
+          if (!r.width) continue;
+          if (r.bottom < sb.top - 40 || r.top > sb.bottom + 40 || r.right < sb.left - 80 || r.left > sb.right + 80) {
+            el.style.opacity = "0";
+            const dead = el;
+            setTimeout(() => dead.remove(), 420);
+            canvasLive.splice(i, 1);
+          }
+        }
       }
 
       function parkCanvas(el) {
@@ -1021,6 +1136,7 @@
             }
           }
         }
+        setTimeout(pruneCanvas, 850);
       }
 
       function travelFor(seed) {
@@ -1036,6 +1152,23 @@
           el.style.transition = `opacity ${delay == null ? 0.35 : delay}s ease, translate 0.5s ease`;
           el.style.opacity = "0";
           setTimeout(() => el.remove(), (delay == null ? 350 : delay * 1000) + 80);
+        }
+      }
+
+      function pruneStream() {
+        if (!camFollow || !streamLive.length) return;
+        const sb = stage.getBoundingClientRect();
+        for (let i = streamLive.length - 1; i >= 0; i--) {
+          const el = streamLive[i].el;
+          const r = el.getBoundingClientRect();
+          if (!r.width) continue;
+          if (r.bottom < sb.top - 40 || r.top > sb.bottom + 40 || r.right < sb.left - 80 || r.left > sb.right + 80) {
+            el.style.transition = "opacity 0.3s ease";
+            el.style.opacity = "0";
+            const dead = el;
+            setTimeout(() => dead.remove(), 340);
+            streamLive.splice(i, 1);
+          }
         }
       }
 
@@ -1253,7 +1386,7 @@
             return;
           }
           const prevCam = { ...camBase };
-          const maxScale = 1 + (Math.max(0, Math.min(100, Number(s.cameraAmount) || 50)) / 100) * 0.85;
+          const maxScale = 1.6;
           const Z = Math.min(maxScale, (W * 0.8) / Math.max(1, box.bw), (H * 0.62) / Math.max(1, box.bh));
           if (Z < 1.3) {
             camFollow = false;
@@ -1268,13 +1401,15 @@
           camTravel = null;
           camOpened = false;
           camFollow = true;
-          const target = first
-            ? { tx: W / 2 - first.x * Z, ty: H / 2 - first.y * Z }
-            : { tx: W / 2 - box.cx * Z, ty: H / 2 - box.cy * Z };
+          const target = clampCameraTarget(
+            first ? W / 2 - first.x * Z : W / 2 - box.cx * Z,
+            first ? H / 2 - first.y * Z : H / 2 - box.cy * Z,
+            Z
+          );
           if (camShot === "crane") target.tx = W / 2 - box.cx * Z;
           if (camShot === "dolly" && fl.first && fl.last) {
-            const from = { tx: W / 2 - fl.first.x * Z, ty: H / 2 - fl.first.y * Z };
-            const to = { tx: W / 2 - fl.last.x * Z, ty: H / 2 - fl.last.y * Z };
+            const from = clampCameraTarget(W / 2 - fl.first.x * Z, H / 2 - fl.first.y * Z, Z);
+            const to = clampCameraTarget(W / 2 - fl.last.x * Z, H / 2 - fl.last.y * Z, Z);
             setCamera(from.tx, from.ty, Z, true);
             requestAnimationFrame(() =>
               setCamera(to.tx, to.ty, Z, false, Math.max(700, (lineDur || 2) * 820))
@@ -1287,15 +1422,26 @@
           } else {
             setCamera(target.tx, target.ty, Z, false, 550);
           }
+          if (camShot === "dolly" && fl.last) {
+            clearTimeout(camHoldTimer);
+            const ms = Math.max(700, (lineDur || 2) * 820);
+            camHoldTimer = setTimeout(() => {
+              if (!camFollow) return;
+              const b = cameraBox();
+              if (b) setCamera(W / 2 - b.cx * Z, H / 2 - b.cy * Z, Z, false, 900);
+            }, ms + 80);
+          }
           const finalCam =
             camShot === "dolly" && fl.last
-              ? { tx: W / 2 - fl.last.x * Z, ty: H / 2 - fl.last.y * Z, scale: Z }
-              : { ...target, scale: Z };
-          arrangeCanvas(prevCam, finalCam, W, H);
+              ? clampCameraTarget(W / 2 - fl.last.x * Z, H / 2 - fl.last.y * Z, Z)
+              : target;
+          arrangeCanvas(prevCam, { ...finalCam, scale: Z }, W, H);
           return;
         }
         if (mode === "stream") {
           camTravel = null;
+          if (canvasLive.length) clearCanvas(0.25);
+          pendingDive = null;
           if (lineEl) {
             if (linePhase === "wheel" && lineWheel) {
               lineEl.style.transformOrigin = `${lineWheel.cx.toFixed(1)}px ${lineWheel.cy.toFixed(1)}px`;
@@ -1307,11 +1453,13 @@
             }
           }
           const box = cameraBox();
-          if (box) {
-            const scale = Math.max(0.5, Math.min(1.4, W / Math.max(1, box.bw * 1.15), H / Math.max(1, box.bh * 1.15)));
-            camFollow = true;
-            setCamera(W / 2 - box.cx * scale, H / 2 - box.cy * scale, scale, false, 600);
-          }
+          const fl = firstLastGeo();
+          const tx = fl.first ? W * 0.4 - fl.first.x : W / 2 - (box ? box.cx : 0);
+          const ty = fl.first ? H * 0.52 - fl.first.y : H / 2 - (box ? box.cy : 0);
+          camFollow = true;
+          setCamera(tx, ty, 1, false, 600);
+          clearTimeout(streamPruneTimer);
+          streamPruneTimer = setTimeout(pruneStream, 700);
           return;
         }
         if (mode === "subtle" || mode === "vertical") {
@@ -1424,6 +1572,7 @@
           const ratio = rect.width / Math.max(1, measured);
           const cx = rect.left - stageRect.left + co.fx * rect.width;
           const cy = rect.top - stageRect.top + co.fy * rect.height;
+          if (cx < 0 || cy < 0 || cx > stageRect.width || cy > stageRect.height) continue;
           const r0 = Math.max(2, co.r * ratio);
           const far = Math.max(
             Math.hypot(cx, cy),
@@ -1499,9 +1648,10 @@
         const ly = (d.cy - camBase.ty) / camZ;
         const r0 = Math.max(1, d.r0 / camZ);
         const far = Math.max(1, d.far / camZ);
+        const target = lineEl;
         try {
-          lineEl.style.clipPath = `circle(${r0.toFixed(1)}px at ${lx.toFixed(1)}px ${ly.toFixed(1)}px)`;
-          const a = lineEl.animate(
+          target.style.clipPath = `circle(${r0.toFixed(1)}px at ${lx.toFixed(1)}px ${ly.toFixed(1)}px)`;
+          const a = target.animate(
             [
               { clipPath: `circle(${r0.toFixed(1)}px at ${lx.toFixed(1)}px ${ly.toFixed(1)}px)` },
               { clipPath: `circle(${far.toFixed(1)}px at ${lx.toFixed(1)}px ${ly.toFixed(1)}px)` },
@@ -1509,11 +1659,14 @@
             { duration: 1000, easing: "cubic-bezier(.4,0,.2,1)" }
           );
           a.onfinish = () => {
-            lineEl.style.clipPath = "";
+            target.style.clipPath = "";
           };
         } catch {
-          lineEl.style.clipPath = "";
+          target.style.clipPath = "";
         }
+        setTimeout(() => {
+          if (target) target.style.clipPath = "";
+        }, 1300);
       }
 
       function entryLeadFor(el, fallback) {
@@ -1530,14 +1683,80 @@
         }
       }
 
+      function buildBreakLine(index, line) {
+        const W = stage.clientWidth || window.innerWidth;
+        const H = stage.clientHeight || window.innerHeight;
+        const old = lineEl;
+        if (old) exitLine(old, lineTheme, W, H, 1);
+        clearStream(0.2);
+        clearCanvas(0.2);
+        CoreRef.resetStream?.();
+        lineEl = document.createElement("div");
+        lineEl.className = "lc-line lc-break-line";
+        units = [];
+        wordSpans = [];
+        lastHot = null;
+        lineText = "";
+        lineTheme = "fade";
+        currentSec = null;
+        lineCamMode = "off";
+        const title = (track && track.title) || "♪";
+        const artist = (track && track.artist) || "";
+        const addUnit = (text, font, fs, x, y, mods, op) => {
+          const el = document.createElement("div");
+          el.className = ["lc-unit", `lc-${font}`, ...mods.map((m) => `lc-${m}`)].join(" ");
+          el.textContent = text;
+          el.style.left = `${x}px`;
+          el.style.top = `${y}px`;
+          el.style.fontSize = `${fs}px`;
+          const final = "translate(-50%, -50%) rotate(0deg) scale(1)";
+          el.style.transform = final;
+          el.style.opacity = String(op);
+          el.classList.add("is-in");
+          lineEl.appendChild(el);
+          units.push({
+            el,
+            at: -1e9,
+            final,
+            start: final,
+            theme: "fade",
+            op,
+            on: true,
+            lead: 0,
+            key: "",
+            geo: { x, y, r: 0, fs },
+          });
+        };
+        const m = measureText(title, "f-serif");
+        const fs = Math.min((100 * W * 0.5) / Math.max(1, m.w), H * 0.16);
+        const th = (m.h * fs) / 100;
+        addUnit(title, "f-serif", fs, W / 2, H * 0.48, ["ghost"], 0.7);
+        if (artist) {
+          const am = measureText(artist, "f-mono");
+          const afs = Math.min(H * 0.03, (100 * W * 0.4) / Math.max(1, am.w));
+          addUnit(artist, "f-mono", afs, W / 2, H * 0.48 + th / 2 + afs * 1.6, [], 0.6);
+        }
+        cameraEl.appendChild(lineEl);
+        lineIndex = index;
+        camFollow = false;
+        camTravel = null;
+        setCamera(0, 0, 1, true);
+        cameraEl.style.transform = "translate(0px, 0px) scale(1)";
+      }
+
       function buildLine(index) {
-        if (!lyrics || !lyrics.synced || !lyrics.synced.length) return;
+        const titleLine = index === -1;
+        if (titleLine) {
+          if (!track || !track.title) return;
+        } else if (!lyrics || !lyrics.synced || !lyrics.synced.length) return;
         buildCount++;
         lastBuildAt = performance.now();
-        const line = lyrics.synced[index];
+        const line = titleLine
+          ? { t_ms: -1e9, text: track.title, sec: null, rep: 0, words: null }
+          : lyrics.synced[index];
         if (!line) return;
-        const next = lyrics.synced[index + 1];
-        const prev = lyrics.synced[index - 1];
+        const next = titleLine ? null : lyrics.synced[index + 1];
+        const prev = titleLine ? null : lyrics.synced[index - 1];
         const text = line.text || "";
         const lineStart = Number(line.t_ms) || 0;
         lineText = text;
@@ -1557,25 +1776,7 @@
           blockStart--;
         }
         if (!text) {
-          clearStream(0.25);
-          CoreRef.resetStream?.();
-          const old = lineEl;
-          if (old) {
-            old.style.transition = "opacity 0.12s ease";
-            old.style.opacity = "0";
-            setTimeout(() => old.remove(), 160);
-          }
-          lineEl = document.createElement("div");
-          lineEl.className = "lc-line";
-          const brk = document.createElement("div");
-          brk.className = "lc-break";
-          brk.innerHTML = "<span>·</span><span>·</span><span>·</span>";
-          lineEl.appendChild(brk);
-          cameraEl.appendChild(lineEl);
-          units = [];
-          wordSpans = [];
-          lineIndex = index;
-          cameraEl.style.transform = "none";
+          buildBreakLine(index, line);
           return;
         }
         const W = stage.clientWidth || window.innerWidth;
@@ -1587,7 +1788,8 @@
           lastSecKey = "";
           setAccent();
         }
-        lineCamMode = camModeNow();
+        lineCamMode = titleLine ? "subtle" : camModeNow();
+        if (lineCamMode !== "follow") pendingDive = null;
         const streamRun =
           lineCamMode === "stream" && prevCamMode === "stream" && !gapBefore && lineStart - Number((prev && prev.t_ms) || 0) <= 4200;
         if (!streamRun) CoreRef.resetStream?.();
@@ -1613,6 +1815,7 @@
                 1.1),
           repetition: line.rep || 0,
           chorus: !!line.chorus,
+          mood: s.mood === false ? null : mood.now,
           adlibOnly: !!line.adlibOnly,
           sec: line.sec || null,
           region: s.choreo !== false,
@@ -1638,7 +1841,7 @@
             u.mods = "";
           }
         }
-        const theme = composed.theme || "fade";
+        const theme = titleLine ? "fade" : composed.theme || "fade";
         lastLayout = composed.layout;
         const lineOut = Math.max(0, (next ? Number(next.t_ms) - lineStart : 3000) / 1000);
         const fast = lineOut > 0 && lineOut < 2.4 ? Math.max(0.28, lineOut / 2.4) : 1;
@@ -1677,7 +1880,10 @@
             r.el.style.transform = r.final;
             r.el.style.opacity = String(r.op);
           }
-          for (const w of oldWordSpans) w.el.classList.add("is-on");
+          for (const w of oldWordSpans) {
+            w.el.classList.remove("is-hot");
+            w.el.classList.add("is-on");
+          }
         }
         camTravel = null;
         if (lineCamMode === "stream") {
@@ -1883,7 +2089,38 @@
           const note = document.createElement("div");
           note.className = "lc-adlib";
           note.textContent = line.adlib;
+          const pts = units.filter((u) => !u.deco && u.geo).map((u) => u.geo);
+          const corners = [
+            [0.93, 0.1],
+            [0.07, 0.1],
+            [0.93, 0.9],
+            [0.07, 0.9],
+          ].filter(([cx, cy]) => !(cx < 0.5 && cy > 0.5 && s.showInfo));
+          let best = corners[0] || [0.93, 0.1];
+          let bd = -1;
+          for (const [cx, cy] of corners) {
+            const d = pts.length
+              ? Math.min(...pts.map((g) => Math.hypot(g.x - cx * W, (g.y - cy * H) * 1.6)))
+              : 0;
+            if (d > bd) {
+              bd = d;
+              best = [cx, cy];
+            }
+          }
+          const nfs = Math.max(14, Math.min(H * 0.035, ((W * 0.5) / Math.max(4, note.textContent.length)) * 1.6));
+          note.style.left = `${best[0] * W}px`;
+          note.style.top = `${best[1] * H}px`;
+          note.style.right = "auto";
+          note.style.bottom = "auto";
+          note.style.fontSize = `${nfs}px`;
+          note.style.transform = best[0] > 0.5 ? "translate(-100%, -50%)" : "translate(0, -50%)";
+          note.style.textAlign = best[0] > 0.5 ? "right" : "left";
+          note.style.opacity = "0";
+          note.style.transition = "opacity 0.6s ease 0.3s";
           lineEl.appendChild(note);
+          requestAnimationFrame(() => {
+            note.style.opacity = "0.55";
+          });
         }
         lineIndex = index;
         applyCamera(W, H);
@@ -2002,8 +2239,13 @@
           }
           if (idx !== lineIndex) {
             if (idx >= 0) buildLine(idx);
+            else if (track && track.title && !hiddenNotice) buildLine(-1);
             else clearStage();
           }
+        } else if (track && track.title && !hiddenNotice) {
+          if (lineIndex !== -1) buildLine(-1);
+        } else if (!track && lineEl) {
+          clearStage();
         }
         for (const u of units) {
           if (!u.on && pos + (u.lead || 0) >= u.at) {
@@ -2101,7 +2343,9 @@
           if (my !== lyricsToken || die()) return;
           lyrics = res || null;
           if (lyrics && lyrics.synced && CoreRef.prepLines) {
-            lyrics = { ...lyrics, synced: CoreRef.prepLines(lyrics.synced, tk.duration_ms || 0) };
+            const synced = CoreRef.prepLines(lyrics.synced, tk.duration_ms || 0);
+            const last = synced.length ? Number(synced[synced.length - 1].t_ms) || 0 : 0;
+            lyrics = { ...lyrics, synced, spanMs: last > 0 ? last + 4000 : 0 };
           }
         } catch {
           if (my === lyricsToken) lyrics = null;
@@ -2111,16 +2355,24 @@
         const hidden = data.hiddenSongs[trackKey] === true;
         if (!hasSynced) {
           clearStage();
-          empty.innerHTML = hidden
-            ? `<div class="lc-empty-card"><h2>Hidden for this song</h2><p>${ctx.escapeHtml(tk.title)}</p><button class="btn ghost" data-lc="unhide">Show lyrics</button></div>`
-            : `<div class="lc-empty-card"><h2>${ctx.escapeHtml(tk.title)}</h2><p>${ctx.escapeHtml(tk.artist || "")}</p><p class="muted">${lyrics && lyrics.instrumental ? "Instrumental" : "No synced lyrics found"}</p></div>`;
-          empty.hidden = false;
           hiddenNotice = hidden;
+          if (hidden) {
+            empty.innerHTML = `<div class="lc-empty-card"><h2>Hidden for this song</h2><p>${ctx.escapeHtml(
+              tk.title
+            )}</p><button class="btn ghost" data-lc="unhide">Show lyrics</button></div>`;
+            empty.hidden = false;
+            lineIndex = -2;
+          } else {
+            empty.hidden = true;
+            empty.innerHTML = "";
+            lineIndex = -2;
+            if (track === tk) buildLine(-1);
+          }
         } else {
           empty.hidden = true;
           hiddenNotice = false;
+          lineIndex = -2;
         }
-        lineIndex = -2;
       }
 
       async function ensureCover(t) {
@@ -2161,6 +2413,10 @@
         const key = window.LyricsUtil
           ? window.LyricsUtil.trackKey(next)
           : `${next.title}|${next.artist}|${next.album}|${next.duration_ms}`;
+        if (!track || track.playing !== next.playing) {
+          idleSince = performance.now();
+          if (track) resetAutoSync();
+        }
         const changed = key !== trackKey;
         if (changed) {
           changeCount++;
@@ -2179,6 +2435,7 @@
           mood.tags = [];
           mood.src = "";
           mood.now = 0.5;
+          moodRetried = false;
           void fetchMood(next);
           setAccent();
           setBackground();
@@ -2288,6 +2545,14 @@
             s.autosync = !!on;
             resetAutoSync();
           },
+          render() {
+            renderHud();
+          },
+          forceIdle() {
+            idleSince = performance.now() - 4000;
+            if (track) track = { ...track, playing: false };
+            renderHud();
+          },
           setBackground(mode) {
             s.background = String(mode || "art");
             setBackground();
@@ -2308,6 +2573,7 @@
           },
           setTrack(next) {
             track = next;
+            idleSince = performance.now();
             trackKey = window.LyricsUtil.trackKey(next);
             clock.reset(next.position_ms || 0, true, performance.now(), next.duration_ms || 300000);
             lineIndex = -2;
@@ -2413,6 +2679,12 @@
           const r = el.getBoundingClientRect();
           const b = stage.getBoundingClientRect();
           if (!r.width || !b.width) return;
+          const sz = Math.round(Math.max(b.height * 1.7, 700));
+          if (sz !== lastLightSize) {
+            lastLightSize = sz;
+            glow.style.width = `${sz}px`;
+            glow.style.height = `${sz}px`;
+          }
           glow.style.left = `${(r.left + r.width / 2 - b.left).toFixed(1)}px`;
           glow.style.top = `${(r.top + r.height / 2 - b.top).toFixed(1)}px`;
         } catch {}
