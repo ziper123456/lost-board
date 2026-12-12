@@ -4,7 +4,7 @@
 > **LyricalCinema** app tab.
 >
 > Reference: `C:\Program Files (x86)\Steam\steamapps\workshop\content\431960\3837239839`
-> (`index.html`, `project.json`). Code snapshot: `68cb4a9` on `feat/lyrical-cinema`.
+> (`index.html`, `project.json`). Code snapshot: `e2a6a63` on `feat/lyrical-cinema`.
 > Updated: 2026-12-12.
 >
 > Percentages are **coverage estimates**, not line counts. A feature at 100% means the
@@ -392,6 +392,7 @@ Coverage: **70%**.
 | `48afc50` | Lifecycle retirement/reveal, lyric prep parity, carry easing, section palette/cuts |
 | `b971d69` | Full audio reactivity: AGC, flatness/heat/vocal, onsets, section energy, light aim |
 | `68cb4a9` | Prefer word-synced LRCLIB search results, retry plain caches, join hyphen words |
+| `e2a6a63` | Gate beat camera moves to subtle/tiktok, held-note drift, stream wheel rotation |
 
 ## Verification
 
