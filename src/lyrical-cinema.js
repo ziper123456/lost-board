@@ -470,6 +470,16 @@
           repetition: line.rep || 0,
           chorus: !!line.chorus,
           sec: line.sec || null,
+          fontBias:
+            s.mood === false
+              ? null
+              : line.sec
+              ? line.sec.type === "chorus"
+                ? "intense"
+                : line.sec.type === "verse"
+                ? "calm"
+                : null
+              : null,
           dur: next ? Math.max(0, (Number(next.t_ms) - lineStart) / 1000) : 3,
           first: index === 0,
           last: index === lyrics.synced.length - 1,

@@ -26,9 +26,26 @@
   let H = 1080;
   let RNG = null;
   let measureImpl = null;
+  let FONT_BIAS = null;
+  const FONT_W = {
+    calm: { "f-serif": 3, "f-mono": 2, "f-cond": 2, "f-black": 0.6, "f-impact": 0.3 },
+    intense: { "f-impact": 3, "f-black": 2.5, "f-cond": 2, "f-serif": 0.4, "f-mono": 0.5 },
+  };
   const RR = () => (RNG ? RNG() : Math.random());
   const rnd = (a, b) => a + RR() * (b - a);
-  const pick = (a) => a[Math.floor(RR() * a.length)];
+  const pick = (a) => {
+    if (FONT_BIAS && a.length > 1 && typeof a[0] === "string" && a[0].startsWith("f-")) {
+      const weights = a.map((f) => FONT_W[FONT_BIAS][f] ?? 1);
+      const total = weights.reduce((x, y) => x + y, 0);
+      let r = RR() * total;
+      for (let i = 0; i < a.length; i++) {
+        r -= weights[i];
+        if (r <= 0) return a[i];
+      }
+      return a[a.length - 1];
+    }
+    return a[Math.floor(RR() * a.length)];
+  };
   const shuffle = (a) => {
     for (let i = a.length - 1; i > 0; i--) {
       const j = Math.floor(RR() * (i + 1));
@@ -890,6 +907,7 @@ function compRing(words){
     W = Number(o.W) || 1920;
     H = Number(o.H) || 1080;
     measureImpl = o.measure || null;
+    FONT_BIAS = o.fontBias || null;
     const base = {
       layout: o.layout || "auto",
       chaos: o.chaos == null ? 0.35 : o.chaos,
@@ -904,6 +922,7 @@ function compRing(words){
     };
     const composed = composeOne(words, base, o.prevLayout);
     composed.units = declutter(composed.units, words);
+    FONT_BIAS = null;
     const theme = pickTransition(text, o.theme || "mixed", base.rep, o.lastTheme, o.lowPower, o.sec);
     return { layout: composed.layout, units: composed.units, theme, words };
   }

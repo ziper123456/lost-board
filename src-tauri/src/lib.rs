@@ -4101,6 +4101,7 @@ pub fn run() {
         .expect("error while building lost-board");
     app.run(|_app, event| {
         if matches!(event, tauri::RunEvent::Exit) {
+            let _ = spectrum::cinema_audio_stop();
             captions_translate::stop_on_exit();
         }
     });
