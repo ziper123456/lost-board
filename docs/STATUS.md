@@ -10,7 +10,7 @@
 
 | Fact | Value | Evidence |
 |---|---|---|
-| Native Tauri commands | **117** | `src-tauri/src/{lib,captions,captions_translate}.rs` |
+| Native Tauri commands | **120** | `src-tauri/src/{lib,captions,captions_translate}.rs` |
 | Tile kinds | **15** | `src/main.js` `KIND_DEFAULTS` |
 | Settings tabs | **20** | `src/index.html` |
 | Built-in themes | **12** | `src/main.js` `THEMES` |
@@ -86,8 +86,16 @@
   (`<mm:ss.xx>word`), preferred over LRCLIB.
 - ✅ Album-art palette, blurred cover/gradient backgrounds, HUD, idle clock, pause modes, reduced
   motion, 30/60 fps cap, auto-degrade.
-- ⏳ **Next:** SMTC album artwork (OpenReadAsync currently times out), WASAPI/FFT audio reactivity,
-  camera follow/stream/vertical modes, section/mood engine, autosync, shared audio tap.
+- ✅ **Section engine** — merges near lines, extracts ad-libs, splits long lines, detects
+  chorus/repetition, labels verse/pre-chorus/chorus/bridge, and inserts designed instrumental
+  breaks. Scene pools drive layouts/transitions; local mood affects chaos.
+- ✅ **Renderer parity** — ported exit animations, shared-word carry, semantic word FX, fit/declutter,
+  fill/glow, cover/gradient/tinted/animated/drifting backgrounds.
+- ✅ **Audio reactivity** — WASAPI loopback → FFT (64 bands + RMS) at ~30 Hz, visual glow and kick
+  pulses; independent of the caption engine.
+- ✅ **Artwork fallback** — iTunes Search API lookup/cache when the player exposes no SMTC thumbnail.
+- ⏳ **Remaining polish:** true stream/vertical camera choreography (options exist but currently
+  approximate), autosync, and consolidating the spectrum tap with captions.
 
 ### Learning, media, audio
 

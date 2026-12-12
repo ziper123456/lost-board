@@ -16,7 +16,7 @@ system stats, translate, frame). There is no server, account, sync, or telemetry
 |---|---|---|
 | Shell | Tauri v2 (Rust) | Windows WebView2; tray; autostart; native dialogs |
 | Frontend | Plain HTML/CSS/ES modules-free JS | No bundler, no framework; `src/` is shipped as-is |
-| Backend | Rust 2021 | 117 Tauri commands; process-global statics (no managed state) |
+| Backend | Rust 2021 | 120 Tauri commands; process-global statics (no managed state) |
 | Audio ASR | WASAPI render-loopback + Vosk | Windows-only in practice |
 | Translation | Local LibreTranslate (Docker) + DeepL + `opencode` CLI LLM | Cloud calls are opt-in |
 | Lyrics | LRCLIB / lyrics.ovh | Cached on disk |
@@ -108,7 +108,7 @@ Full details: [BACKEND.md §3](BACKEND.md#3-data-locations).
 
 ## 6. IPC surface
 
-- 117 custom commands, all in `src-tauri/src/lib.rs` (captions split into modules), registered in
+- 120 custom commands, all in `src-tauri/src/lib.rs` (captions split into modules), registered in
   one `generate_handler!`.
 - Frontend wrappers live in the `native` object in `main.js`; `drill.html` invokes directly.
 - No custom-command ACL; Tauri capabilities only cover core/plugin APIs (`main` gets fullscreen,

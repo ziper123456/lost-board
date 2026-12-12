@@ -194,10 +194,10 @@ Google Fonts, meme image bytes, Wikidata/Wikipedia artist info, caption translat
   panel (top tracks + Wikidata bio/links, 24 h cache), cover rack, playlist drawer, splitter,
   focus mode with optional idle auto-focus. The board lyrics renderer is reused in-app.
 - **LyricalCinema** — app tab (registered by `lyrical-cinema.js`) with SMTC any-player input,
-  a 38-layout/22-transition deterministic renderer (`lyrics-cinema-core.js`), word-by-word
-  reveal, `LyricsClock`, local `.lrc` import, album palette, HUD/clock, reduced-motion and
-  auto-degrade. Implemented: layouts, transitions, clock, SMTC metadata/timeline, local LRC.
-  Pending: SMTC artwork, audio reactivity, camera modes beyond drift, sections/mood.
+  a 38-layout/22-transition deterministic renderer ported from the original, word-by-word reveal,
+  shared-word carry, semantic word FX, section-aware layout pools, `LyricsClock`, local `.lrc`
+  import, album palette/art fallback, background modes, camera follow/subtle/vertical, audio
+  spectrum glow, HUD/clock, reduced-motion and auto-degrade.
 - **Lyrics** — LRC parse, binary-search active line, focus/plain modes, scroll-follow, leaving-line
   animation, per-track offsets, auto language detection, two translation targets, opencode
   primary + optional DeepL, cached translations.

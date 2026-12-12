@@ -281,11 +281,18 @@ container is stopped unless keep-running is set.
 |---|---|---|
 | `media_now_playing(session_id?)` | `Option<String> → Result<MediaInfo>` | Reads the active/selected Windows SMTC session: app id, title, artist, album, duration, position, playing, artwork, palette. Falls back to the current session, then the first playing session. |
 | `media_sessions()` | `→ Result<Vec<MediaSession>>` | Lists SMTC sessions (app id, title, artist, playing) for the player picker. |
+| `media_cover_lookup(title, artist, duration_ms)` | `→ Result<Option<CoverLookup>>` | iTunes Search API fallback artwork + palette, cached per title/artist. |
+| `cinema_audio_start()` | `→ Result<()>` | Start the loopback FFT thread; emits `cinema-spectrum` at ~30 Hz. |
+| `cinema_audio_stop()` | `→ Result<()>` | Stop and join the spectrum thread. |
 
 SMTC runs on a pool thread with a COM MTA apartment. Async WinRT operations are polled with a
-short timeout, so a misbehaving player can never hang the app. Artwork reading currently times
-out for some sessions (`IRandomAccessStreamReference::OpenReadAsync`); metadata/timeline are
-unaffected and the frontend falls back to Spotify cover art when the track matches.
+short timeout, so a misbehaving player can never hang the app. Thumbnail reads can time out for
+some sessions (`IRandomAccessStreamReference::OpenReadAsync`); the frontend then falls back to the
+iTunes lookup (or Spotify cover art) for the background and palette.
+
+The spectrum thread opens the default render device for loopback capture, converts stereo i16 to
+mono, applies a Hann window and a 1024-point FFT, and emits 64 log-spaced bands plus RMS/low/mid/
+high. It runs only while the LyricalCinema tab is mounted.
 
 ## 3. Data locations
 

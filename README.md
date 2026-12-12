@@ -60,7 +60,7 @@ Plain-browser UI prototyping (native calls unavailable): `npm run dev:frontend` 
 |---|---|
 | **[docs/STATUS.md](docs/STATUS.md)** | Canonical feature inventory, recent PRs, known gaps, Phase 3 backlog |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Process/window model, data flows, persistence, security, extension points |
-| [docs/BACKEND.md](docs/BACKEND.md) | All 117 Tauri commands, state schema, caches, background services, build |
+| [docs/BACKEND.md](docs/BACKEND.md) | All 120 Tauri commands, state schema, caches, background services, build |
 | [docs/FRONTEND.md](docs/FRONTEND.md) | Boot sequence, state shape, 15 tile types, settings, theming, shortcuts, network |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Prereqs, run/build, tests, data locations, backup/restore, troubleshooting |
 | [docs/proposals/lyrics-cinema.md](docs/proposals/lyrics-cinema.md) | Proposal: kinetic “Cinema” lyrics mode (clean-room, not implemented) |
@@ -91,7 +91,7 @@ src/                         # frontend, shipped as-is (no bundler)
   gifs/                      # bundled meme/frame assets
 
 src-tauri/                   # Rust backend
-  src/lib.rs                 # ~117 commands, state, Spotify, lyrics, vocab, tray, windows
+  src/lib.rs                 # ~120 commands, state, Spotify, lyrics, vocab, tray, windows
   src/captions.rs            # WASAPI loopback + Vosk engine + model manager
   src/captions_translate.rs  # LibreTranslate/Docker lifecycle + DeepL fallback + polish
   src/media.rs               # Windows SMTC any-player metadata/timeline bridge
