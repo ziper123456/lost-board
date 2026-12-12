@@ -69,22 +69,60 @@
   position: absolute;
   display: inline-block;
   font-family: "Bahnschrift", "Segoe UI Black", "Segoe UI", system-ui, sans-serif;
-  font-size: var(--lc-size, 8vmin);
-  line-height: 0.94;
-  letter-spacing: -0.035em;
+  line-height: 0.9;
   white-space: nowrap;
-  text-transform: none;
   text-shadow: 0 0 28px rgba(0, 0, 0, 0.55);
   opacity: 0;
-  transform: translate(-50%, -50%) rotate(var(--lc-rot, 0deg)) scale(var(--lc-scale, 1));
-  transition: opacity 0.42s ease, transform 0.55s cubic-bezier(0.22, 1, 0.36, 1),
-    clip-path 0.5s ease;
+  transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.5s ease;
   will-change: transform, opacity;
 }
 
 .lc-app.lc-reduced .lc-unit { transition: opacity 0.2s linear; }
 
-.lc-unit.is-in { opacity: 1; transform: translate(-50%, -50%) rotate(var(--lc-rot, 0deg)) scale(var(--lc-scale, 1)); }
+.lc-meas {
+  position: absolute;
+  visibility: hidden;
+  white-space: nowrap;
+  font-size: 100px;
+  line-height: 0.9;
+  left: -99999px;
+  top: 0;
+  pointer-events: none;
+}
+
+.lc-f-cond { font-family: "Bahnschrift", "Microsoft YaHei UI", "Yu Gothic UI", "Malgun Gothic", sans-serif; font-weight: 700; font-stretch: condensed; font-variation-settings: "wdth" 75, "wght" 700; text-transform: uppercase; letter-spacing: -0.01em; }
+.lc-f-black { font-family: "Segoe UI Black", "Segoe UI", "Microsoft YaHei", "Yu Gothic", "Malgun Gothic", sans-serif; font-weight: 900; letter-spacing: -0.04em; }
+.lc-f-impact { font-family: Impact, Haettenschweiler, "Microsoft YaHei", "Yu Gothic", "Malgun Gothic", sans-serif; text-transform: uppercase; }
+.lc-f-serif { font-family: Georgia, "Times New Roman", "SimSun", "Yu Mincho", "Batang", serif; font-style: italic; font-weight: 400; letter-spacing: -0.02em; }
+.lc-f-mono { font-family: Consolas, "Cascadia Mono", "MS Gothic", "SimHei", monospace; text-transform: uppercase; letter-spacing: 0.35em; font-weight: 400; }
+
+.lc-acc { color: var(--lc-accent); }
+.lc-outline { color: transparent; -webkit-text-stroke: max(1.5px, 0.018em) rgba(255, 255, 255, 0.92); }
+.lc-outline.lc-acc { -webkit-text-stroke-color: var(--lc-accent); }
+.lc-ghost { color: transparent; -webkit-text-stroke: max(1px, 0.012em) rgba(255, 255, 255, 0.7); }
+.lc-mirror-text { display: inline-block; transform: scaleY(-1); -webkit-mask-image: linear-gradient(to top, #000, transparent 85%); }
+
+.lc-w {
+  display: inline-block;
+  opacity: 0;
+  transition: opacity 0.15s ease, color 0.2s ease, text-shadow 0.2s ease;
+}
+
+.lc-w.is-on { opacity: 1; }
+.lc-w.is-hot { color: var(--lc-accent); text-shadow: 0 0 0.12em var(--lc-accent); }
+
+.lc-l {
+  display: inline-block;
+  opacity: 0;
+  transform: translateY(0.3em) rotate(3deg);
+  transition: opacity 0.18s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lc-w.is-on .lc-l {
+  opacity: 1;
+  transform: none;
+  transition-delay: calc(var(--i, 0) * 22ms);
+}
 
 .lc-t-fade { opacity: 0; }
 .lc-t-fade.is-in { opacity: 1; }
@@ -347,8 +385,8 @@
 .lc-app.lc-drift .lc-stage { animation: lc-drift 44s ease-in-out infinite alternate; }
 .lc-app.lc-reduced .lc-stage { animation: none; }
 @keyframes lc-drift {
-  from { transform: scale(1.01) translate(-0.4%, 0.2%); }
-  to { transform: scale(1.045) translate(0.5%, -0.5%); }
+  from { transform: translate(-0.35%, 0.2%); }
+  to { transform: translate(0.35%, -0.3%); }
 }
 
 .lc-app.lc-lowpower .lc-bg { filter: none; opacity: 0.5; }

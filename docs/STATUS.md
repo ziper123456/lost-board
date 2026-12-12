@@ -77,8 +77,9 @@
   active-session selection (`media_now_playing`, `media_sessions`), with Spotify poll fallback.
 - ✅ **App tab** `LostBoardApps.lyricalCinema`, assignable to slots 2–9 and switched with
   `Ctrl+1..9`; 20th **Cinema** settings tab.
-- ✅ **38 layouts** (auto + 37) and **22 transitions** + mixed/energetic/smooth/letters pools,
-  deterministic per-line director, word-by-word reveal, shared-word-ready core.
+- ✅ **38 composition layouts + auto** and **22 transitions** + mixed/energetic/smooth/letters
+  pools, ported from the original engine with pixel measurement, deterministic seeded direction,
+  fit/declutter and word-by-word reveal.
 - ✅ **Playback clock** (`LyricsClock`) with gentle drift correction and seek snap; per-track
   offsets shared with the Lyrics tile; SMTC latency handled by interpolation.
 - ✅ **Local `.lrc` import** (Rust picker, `lyrics-local.json`) and enhanced-LRC word timings

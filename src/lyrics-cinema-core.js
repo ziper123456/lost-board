@@ -1,75 +1,797 @@
 /**
- * LyricalCinema core — pure helpers (no DOM, no Tauri).
+ * LyricalCinema core — ported kinetic layout engine.
  *
- * Loaded before main.js and also importable from Node tests. Everything here is
- * deterministic given a seed so the same lyric line always looks the same.
+ * The composition functions and transition set are ported from the owner's
+ * Kinetic Lyrics wallpaper and adapted to run inside lost-board's stage:
+ * pixel coordinates measured against the live stage size.
+ *
+ * Pure-ish: the host passes a `measure(text, font)` function. Node tests use a
+ * canvas/approximate fallback.
  */
 (function (root) {
   "use strict";
 
-  function hashSeed(text) {
-    let h = 2166136261 >>> 0;
-    const s = String(text || "");
-    for (let i = 0; i < s.length; i++) {
-      h ^= s.charCodeAt(i);
-      h = Math.imul(h, 16777619) >>> 0;
-    }
-    return h >>> 0;
-  }
+  const FONTS = ["f-cond", "f-black", "f-impact", "f-serif", "f-mono"];
+  const SMALL = new Set(
+    "a an the to of in on at by for and or but so if is am are was be i my me you your we our it its it's i'm i'll you're that this with from as up oh ooh yeah no do don't can just like".split(
+      " "
+    )
+  );
+  const isSmall = (w) => SMALL.has(w.toLowerCase().replace(/[^\p{L}']/gu, ""));
+  const RTL = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
+  const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+  const SEG = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: "word" }) : null;
 
-  function mulberry32(seed) {
-    let a = seed >>> 0;
-    return function rng() {
-      a = (a + 0x6d2b79f5) >>> 0;
-      let t = a;
+  let W = 1920;
+  let H = 1080;
+  let RNG = null;
+  let measureImpl = null;
+  const RR = () => (RNG ? RNG() : Math.random());
+  const rnd = (a, b) => a + RR() * (b - a);
+  const pick = (a) => a[Math.floor(RR() * a.length)];
+  const shuffle = (a) => {
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(RR() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  };
+  const hashStr = (t) => {
+    let h = 2166136261;
+    for (const c of String(t)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+    return h >>> 0;
+  };
+  const seeded = (seed) => {
+    seed = seed + 0x6d2b79f5 | 0;
+    return () => {
+      let t = (seed = (seed + 0x6d2b79f5) | 0);
       t = Math.imul(t ^ (t >>> 15), t | 1);
       t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
+  };
+
+  function fallbackMeasure(text, font) {
+    const scale = font === "f-impact" ? 0.48 : font === "f-serif" ? 0.5 : font === "f-mono" ? 0.62 : 0.55;
+    return { w: Math.max(1, String(text).length * 100 * scale), h: 90 };
+  }
+  function measure(text, font) {
+    return measureImpl ? measureImpl(text, font) : fallbackMeasure(text, font);
   }
 
-  // Tokens: words plus punctuation kept visible. CJK text is split per
-  // character so long lines still fit the layout grid.
-  function tokenizeLine(text) {
-    const raw = String(text || "").trim();
-    if (!raw) return [];
-    if (/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(raw)) {
-      return Array.from(raw).filter((c) => c.trim());
+  function chunk(ids, words, max) {
+    const rows = [];
+    let cur = [];
+    let len = 0;
+    for (const i of ids) {
+      const l = words[i].length;
+      if (cur.length && len + l > max) {
+        rows.push(cur);
+        cur = [];
+        len = 0;
+      }
+      cur.push(i);
+      len += l + 1;
     }
-    return raw.split(/\s+/).filter(Boolean);
+    if (cur.length) rows.push(cur);
+    return rows;
   }
 
-  const FUNCTION_WORDS = new Set([
-    "a", "an", "the", "and", "or", "but", "of", "to", "in", "on", "at", "for",
-    "with", "from", "by", "as", "is", "are", "was", "were", "be", "been", "being",
-    "it", "its", "this", "that", "these", "those", "i", "you", "he", "she", "we",
-    "they", "me", "him", "her", "us", "them", "my", "your", "his", "our", "their",
-    "de", "la", "el", "los", "las", "un", "una", "y", "o", "que", "en", "con",
-    "por", "para", "es", "son", "der", "die", "das", "und", "oder", "ein", "eine",
-    "ist", "sind", "mit", "von", "zu", "im", "den", "dem",
-  ]);
-
-  function isFunctionWord(word) {
-    return FUNCTION_WORDS.has(String(word || "").toLowerCase().replace(/[^\p{L}]/gu, ""));
+  function tokenize(text) {
+    if (!CJK.test(text)) return String(text).split(/\s+/).filter(Boolean);
+    const out = [];
+    if (SEG) {
+      for (const sg of SEG.segment(text)) {
+        const t = sg.segment.trim();
+        if (!t) continue;
+        if (!sg.isWordLike && out.length && /^[\p{P}\p{S}]+$/u.test(t)) {
+          out[out.length - 1] += t;
+          continue;
+        }
+        out.push(t);
+      }
+    } else for (const ch of String(text).replace(/\s+/g, "")) out.push(ch);
+    const m = [];
+    for (const t of out) {
+      if (m.length && m[m.length - 1].length < 2 && CJK.test(t) && t.length < 2) m[m.length - 1] += t;
+      else m.push(t);
+    }
+    return m;
   }
 
-  /**
-   * Length-weighted word starts across ~72% of the line duration. Used when the
-   * provider only has line timings. Monotonic and bounded by t1.
-   */
-  function estimateWordTimes(words, t0, t1) {
-    const list = Array.isArray(words) ? words : [];
-    if (!list.length) return [];
-    const start = Number(t0) || 0;
-    const end = Math.max(start + 300, Number(t1) || start + 2400);
-    const span = Math.min((end - start) * 0.72, list.length * 420);
-    const weights = list.map((w) => Array.from(String(w)).length + 2);
-    const total = weights.reduce((a, b) => a + b, 0) || 1;
+  function compStack(words){
+  const font=pick(['f-cond','f-impact','f-black']);
+  const rows=chunk(words.map((_,i)=>i),words,words.length>6?14:9);
+  const bw=W*rnd(.48,.64);
+  const us=rows.map(r=>{const m=measure(r.map(i=>words[i]).join(' '),font);const fs=Math.min(100*bw/m.w,H*.34);return{ids:r,font,fs,w:m.w*fs/100,h:m.h*fs/100}});
+  let tot=us.reduce((a,u)=>a+u.h,0);const k=Math.min(1,H*.78/tot);us.forEach(u=>{u.fs*=k;u.w*=k;u.h*=k});tot*=k;
+  const align=pick(['left','center','right']),left=(W-bw*k)/2,acc=Math.floor(RR()*us.length);
+  let y=(H-tot)/2;
+  us.forEach((u,i)=>{
+    u.y=y+u.h/2;y+=u.h;
+    u.x=align==='left'?left+u.w/2:align==='right'?left+bw*k-u.w/2:W/2;
+    u.r=0;u.mods=(i===acc?'acc ':'')+(i%2&&RR()<.6?'outline':'');
+    const side=i%2?1:-1;u.from={x:u.x+side*W*.7,y:u.y,r:0,s:1};
+  });
+  return us;
+}
+function compHero(words){
+  let hi=0;words.forEach((w,i)=>{if(w.length>words[hi].length)hi=i});
+  const font=pick(['f-impact','f-cond','f-black','f-serif']);
+  const m=measure(words[hi],font),fs=Math.min(100*W*.84/m.w,100*H*.5/m.h),h=m.h*fs/100,r=words.length>4?pick([0,0,-4,4]):pick([0,0,-4,4,-90]);
+  const vert=r===-90, fsv=vert?Math.min(fs,100*H*.85/m.w):fs, hx=vert?W*.5:W/2;
+  const us=[{ids:[hi],font,fs:fsv,x:hx,y:H/2,r,mods:pick(['','acc','outline','outline acc']),from:{x:hx,y:H/2,r:r+rnd(-20,20),s:2.8}}];
+  const sm='f-mono',ids=words.map((_,i)=>i),before=ids.slice(0,hi),after=ids.slice(hi+1),hw=m.w*fs/100,off=vert?0:h/2+Math.abs(Math.sin(r*Math.PI/180))*hw/2,vh=m.h*fsv/100;
+  const side=(grp,dir)=>{if(!grp.length)return;const mm=measure(grp.map(i=>words[i]).join(' '),sm);const f=Math.min(H*.045,100*W*.7/mm.w);
+    const sw=mm.w*f/100,y=vert?H/2:H/2+dir*(off+f*.9), x=vert?W/2+dir*(vh/2+sw/2+W*.02):W/2;
+    us.push({ids:grp,font:sm,fs:f,x,y,r:0,mods:'',from:{x,y:y+dir*70,r:0,s:1}})};
+  side(before,-1);side(after,1);
+  return us;
+}
+function compScatter(words){
+  const cols=3,rows=3,cw=W*.8/cols,ch=H*.76/rows,cells=shuffle([...Array(9).keys()]);
+  return words.map((w,i)=>{
+    const c=cells[i%9],cx=W*.1+(c%cols+.5)*cw+rnd(-.06,.06)*cw,cy=H*.12+(Math.floor(c/cols)+.5)*ch+rnd(-.05,.05)*ch;
+    const r=pick([0,0,0,-90,90,-7,7]),font=pick(['f-cond','f-serif','f-impact','f-black','f-mono']),m=measure(w,font),vert=Math.abs(r)===90;
+    const fs=Math.min(100*(vert?ch*.9:cw*.88)/m.w,100*(vert?cw:ch)*.7/m.h,H*.3);
+    return{ids:[i],font,fs,x:cx,y:cy,r,mods:pick(['','','outline','acc']),from:{x:cx+rnd(-120,120),y:cy+rnd(-120,120),r:r+rnd(-50,50),s:0}};
+  });
+}
+function compDiag(words){
+  const t=words.join(' '),font=pick(['f-cond','f-impact','f-black']),m=measure(t,font),r=pick([-12,-8,8,12]);
+  const fs=Math.min(100*W*.95/m.w,100*H*.26/m.h),rad=r*Math.PI/180,dx=Math.cos(rad)*W,dy=Math.sin(rad)*W;
+  const ox=-Math.sin(rad)*m.h*fs/100*1.02,oy=Math.cos(rad)*m.h*fs/100*1.02;
+  const us=[{ids:words.map((_,i)=>i),font,fs,x:W/2,y:H/2,r,mods:pick(['','acc']),from:{x:W/2-dx,y:H/2-dy,r,s:1}}];
+  for(const k of [-2,-1,1,2])us.push({deco:true,text:t,font,fs,x:W/2+k*ox,y:H/2+k*oy,r,op:.32/Math.abs(k),mods:'ghost',from:{x:W/2+k*ox+k*dx*.5,y:H/2+k*oy+k*dy*.5,r,s:1}});
+  return us;
+}
+// one clean line
+function compCenter(words){
+  const f=pick(['f-cond','f-black']),t=words.join(' '),m=measure(t,f),fs=Math.min(100*W*.86/m.w,100*H*.32/m.h);
+  if(fs<H*.07&&words.length>3)return compStack(words);
+  return[{ids:words.map((_,i)=>i),font:f,fs,x:W/2,y:H/2,r:0,mods:'',from:{x:W/2,y:H/2,r:0,s:1}}];
+}
+// poster flow: content words big, little words small, wrapped and centred
+function compFlow(words){
+  const bigF=pick(['f-cond','f-black','f-impact']),smF=pick(['f-serif','f-mono']),maxW=W*.84;
+  const lay=base=>{const rows=[];let row=[],rw=0;
+    words.forEach((w,i)=>{const sm=isSmall(w)&&words.length>2,f=sm?smF:bigF,fs=sm?base*.42:base,m=measure(w,f),ww=m.w*fs/100,hh=m.h*fs/100,gap=base*.16;
+      if(row.length&&rw+gap+ww>maxW){rows.push({row,rw});row=[];rw=0}
+      row.push({i,f,fs,ww,hh});rw+=(row.length>1?gap:0)+ww});
+    if(row.length)rows.push({row,rw});return rows};
+  let base=H*.4,rows;
+  for(let k=0;k<30;k++){rows=lay(base);const th=rows.reduce((a,r)=>a+Math.max(...r.row.map(x=>x.hh)),0)*1.02;if(th<=H*.8&&rows.every(r=>r.rw<=maxW))break;base*=.9}
+  const tot=rows.reduce((a,r)=>a+Math.max(...r.row.map(x=>x.hh))*1.02,0),us=[];let y=(H-tot)/2,longest=-1,lw=0;
+  words.forEach((w,i)=>{if(!isSmall(w)&&w.length>lw){lw=w.length;longest=i}});
+  for(const r of rows){const rh=Math.max(...r.row.map(x=>x.hh));let x=(W-r.rw)/2;
+    for(const c of r.row){us.push({ids:[c.i],font:c.f,fs:c.fs,x:x+c.ww/2,y:y+rh-c.hh/2,r:0,mods:c.i===longest?'acc':'',from:{x:x+c.ww/2,y:y+rh-c.hh/2,r:0,s:1}});x+=c.ww+base*.16}
+    y+=rh*1.02}
+  return us;
+}
+// staircase: one word per step, stepping right and down
+function compStair(words){
+  const f=pick(['f-cond','f-black']),n=words.length,ms=words.map(w=>measure(w,f));
+  const pad=Math.min(W,H)*.03;let fs=Math.min(100*(H*.84-pad*n)/n/ms[0].h,H*.3);
+  for(let k=0;k<30;k++){const mw=Math.max(...ms.map(m=>m.w))*fs/100;if(mw<=W*.84-(n-1)*W*.03&&n*(ms[0].h*fs/100+pad)<=H*.86)break;fs*=.92}
+  const rowH=ms[0].h*fs/100+pad,step=Math.max(0,(W*.84-Math.max(...ms.map(m=>m.w))*fs/100)/Math.max(1,n-1)),top=(H-rowH*n)/2;
+  return words.map((w,i)=>{const ww=ms[i].w*fs/100,x=W*.08+i*step+ww/2,y=top+rowH*(i+.5);return{ids:[i],font:f,fs,x,y,r:0,mods:i%2?'outline':(i===n-1?'acc':''),from:{x,y,r:0,s:1}}});
+}
+// column: every word stretched to the same width
+function compColumn(words){
+  const f=pick(['f-cond','f-impact','f-black']),colW=W*rnd(.3,.42),cx=pick([W*.3,W/2,W*.7]);
+  let us=words.map((w,i)=>{const m=measure(w,f);const fs=100*colW/m.w;return{ids:[i],font:f,fs,h:m.h*fs/100}});
+  const pad=Math.min(W,H)*.025;
+  let tot=us.reduce((a,u)=>a+u.h+pad,0);const k=Math.min(1,H*.86/tot);us.forEach(u=>{u.fs*=k;u.h*=k});tot=us.reduce((a,u)=>a+u.h+pad,0);
+  let y=(H-tot)/2;
+  return us.map((u,i)=>{const yy=y+u.h/2+pad/2;y+=u.h+pad;return{ids:u.ids,font:f,fs:u.fs,x:cx,y:yy,r:0,mods:i%3===1?'outline':(u.h===Math.max(...us.map(q=>q.h))?'acc':''),from:{x:cx,y:yy,r:0,s:1}}});
+}
+// split: first half top-left, second half bottom-right in a contrasting face
+function compSplit(words){
+  const h=Math.ceil(words.length/2),A=words.slice(0,h),B=words.slice(h),fa=pick(['f-serif','f-cond']),fb=fa==='f-serif'?pick(['f-cond','f-black']):'f-serif';
+  const ma=measure(A.join(' '),fa),mb=measure(B.join(' '),fb),fsa=Math.min(100*W*.66/ma.w,H*.3),fsb=Math.min(100*W*.66/mb.w,H*.3);
+  const wa=ma.w*fsa/100,wb=mb.w*fsb/100;
+  return[{ids:A.map((_,i)=>i),font:fa,fs:fsa,x:W*.07+wa/2,y:H*.33,r:0,mods:'',from:{x:W*.07+wa/2,y:H*.33,r:0,s:1}},
+         {ids:B.map((_,i)=>i+h),font:fb,fs:fsb,x:W*.93-wb/2,y:H*.67,r:0,mods:'acc',from:{x:W*.93-wb/2,y:H*.67,r:0,s:1}}];
+}
+// grid: words in reading order on a tidy grid, alternating upright / turned
+function compGrid(words){
+  const n=words.length,cols=n<=4?2:3,rows=Math.ceil(n/cols),cw=W*.84/cols,ch=H*.8/rows,f=pick(['f-cond','f-black']);
+  return words.map((w,i)=>{const c=i%cols,r=Math.floor(i/cols),turned=(i%4===3)&&w.length>3,m=measure(w,f);
+    const fs=Math.min(100*(turned?ch:cw)*.86/m.w,100*(turned?cw:ch)*.72/m.h),x=W*.08+(c+.5)*cw,y=H*.1+(r+.5)*ch;
+    return{ids:[i],font:f,fs,x,y,r:turned?-90:0,mods:i%3===2?'outline':'',from:{x,y,r:turned?-90:0,s:1}}});
+}
+// ---- controlled chaos ----
+// words alternate horizontal / vertical, laid out left to right
+function compZigzag(words){
+  const f=pick(['f-cond','f-black','f-impact']),dir=pick([-90,90]),ms=words.map(w=>measure(w,f)),n=words.length,gap=.12;
+  const foot=(fs)=>{let w=0,h=0;ms.forEach((m,i)=>{const v=i%2===1;w+=(v?m.h:m.w)*fs/100+(i?gap*fs:0);h=Math.max(h,(v?m.w:m.h)*fs/100)});return{w,h}};
+  let fs=H*.5;for(let k=0;k<40;k++){const F=foot(fs);if(F.w<=W*.88&&F.h<=H*.84)break;fs*=.92}
+  const F=foot(fs);let x=(W-F.w)/2;
+  return words.map((w,i)=>{const v=i%2===1,m=ms[i],fw=(v?m.h:m.w)*fs/100;const cx=x+fw/2;x+=fw+gap*fs;
+    return{ids:[i],font:f,fs,x:cx,y:H/2,r:v?dir:0,mods:v?(i%4===1?'acc':'outline'):'',from:{x:cx,y:H/2,r:v?dir:0,s:1}}});
+}
+// longest word runs vertically through the middle, the rest crosses it
+function compCross(words){
+  let li=0;words.forEach((w,i)=>{if(w.length>words[li].length)li=i});
+  const sf=pick(['f-cond','f-impact']),hf=pick(['f-serif','f-black','f-mono']),dir=pick([-90,90]);
+  const sm=measure(words[li],sf),sfs=Math.min(100*H*.9/sm.w,100*W*.22/sm.h),thick=sm.h*sfs/100;
+  const sx=W*pick([.38,.5,.62]);
+  const L=words.slice(0,li),Rr=words.slice(li+1),side=(arr,room)=>{if(!arr.length)return 0;const m=measure(arr.join(' '),hf);return Math.min(100*room/m.w,100*H*.18/m.h)};
+  const roomL=sx-thick/2-W*.06,roomR=W-(sx+thick/2)-W*.06,fl=side(L,roomL),fr=side(Rr,roomR),gap=W*.02;
+  const us=[{ids:[li],font:sf,fs:sfs,x:sx,y:H/2,r:dir,mods:'acc',from:{x:sx,y:H/2,r:dir,s:1}}];
+  if(L.length){const w=measure(L.join(' '),hf).w*fl/100,x=sx-thick/2-gap-w/2;us.push({ids:L.map((_,i)=>i),font:hf,fs:fl,x,y:H/2,r:0,mods:'',from:{x,y:H/2,r:0,s:1}})}
+  if(Rr.length){const w=measure(Rr.join(' '),hf).w*fr/100,x=sx+thick/2+gap+w/2;us.push({ids:Rr.map((_,i)=>i+li+1),font:hf,fs:fr,x,y:H/2,r:0,mods:'',from:{x,y:H/2,r:0,s:1}})}
+  return us;
+}
+// one big word in the middle, the rest runs round the edges like a border
+function compFrame(words){
+  let li=0;words.forEach((w,i)=>{if(w.length>words[li].length)li=i});
+  const rest=words.map((_,i)=>i).filter(i=>i!==li),f=pick(['f-mono','f-cond']),cf=pick(['f-black','f-serif','f-impact']);
+  const mx=W*.06,my=H*.07,band=Math.min(W,H)*.1;
+  const sides=[[],[],[],[]];rest.forEach((id,k)=>sides[Math.min(3,Math.floor(k*4/rest.length))].push(id));
+  const geo=[{x:W/2,y:my+band/2,r:0,len:W-2*mx-2*band},{x:W-mx-band/2,y:H/2,r:90,len:H-2*my-2*band},{x:W/2,y:H-my-band/2,r:0,len:W-2*mx-2*band},{x:mx+band/2,y:H/2,r:-90,len:H-2*my-2*band}];
+  const us=[];sides.forEach((ids,k)=>{if(!ids.length)return;const t=ids.map(i=>words[i]).join(' '),m=measure(t,f),g=geo[k];
+    const fs=Math.min(100*g.len*.9/m.w,100*band*.8/m.h);us.push({ids,font:f,fs,x:g.x,y:g.y,r:g.r,mods:k===1?'acc':'',from:{x:g.x,y:g.y,r:g.r,s:1}})});
+  const cm=measure(words[li],cf),cfs=Math.min(100*(W-2*mx-2*band)*.8/cm.w,100*(H-2*my-2*band)*.75/cm.h);
+  us.push({ids:[li],font:cf,fs:cfs,x:W/2,y:H/2,r:0,mods:pick(['','outline']),from:{x:W/2,y:H/2,r:0,s:1}});
+  return us;
+}
+// giant vertical word on one side, the rest stacked beside it
+function compTower(words){
+  let li=0;words.forEach((w,i)=>{if(w.length>words[li].length)li=i});
+  const f=pick(['f-cond','f-impact']),left=pick([true,false]),m=measure(words[li],f),fs=Math.min(100*H*.92/m.w,100*W*.24/m.h),thick=m.h*fs/100;
+  const tx=left?W*.05+thick/2:W*.95-thick/2;
+  const us=[{ids:[li],font:f,fs,x:tx,y:H/2,r:left?-90:90,mods:'acc',from:{x:tx,y:H/2,r:left?-90:90,s:1}}];
+  const rest=words.map((_,i)=>i).filter(i=>i!==li);if(!rest.length)return us;
+  const rx0=left?tx+thick/2+W*.04:W*.06,rx1=left?W*.94:tx-thick/2-W*.04,rw=rx1-rx0;
+  const sub=rest.map(i=>words[i]),w0=W,h0=H;W=rw;H=h0*.86;let st;try{st=compStack(sub)}finally{W=w0;H=h0}
+  for(const u of st){u.ids=u.ids.map(k=>rest[k]);u.x+=rx0;u.y+=H*.07;u.from={x:u.x,y:u.y,r:u.r||0,s:1};us.push(u)}
+  return us;
+}
+// mixed angles, faces and sizes — seeded, so it's the same every time
+function compChaos(words){
+  const n=words.length,cols=n<=4?2:n<=6?3:4,rows=Math.ceil(n/cols),cw=W*.86/cols,ch=H*.82/rows,cells=shuffle([...Array(cols*rows).keys()]);
+  return words.map((w,i)=>{const c=cells[i],r=pick([0,0,0,90,-90,-7,7]),f=pick(['f-cond','f-serif','f-impact','f-black','f-mono']),m=measure(w,f),vert=Math.abs(r)===90;
+    const big=.55+Math.min(.45,w.length/14);
+    const fs=Math.min(100*(vert?ch:cw)*.92*big/m.w,100*(vert?cw:ch)*.8*big/m.h);
+    const x=W*.07+(c%cols+.5)*cw,y=H*.09+(Math.floor(c/cols)+.5)*ch;
+    return{ids:[i],font:f,fs,x,y,r,mods:pick(['','','outline','acc']),from:{x,y,r,s:1}}});
+}
+// ---- new layouts ----
+// arc: the line bends along an arch (or a smile), every word tilted to follow the curve
+function compArc(words){
+  const f=pick(['f-cond','f-black','f-impact']),down=RR()<.35,ms=words.map(w=>measure(w,f)),n=words.length;
+  const span=Math.min(100,46+n*9)*Math.PI/180,gap=.26;
+  let fs=H*.42,R,L,hh;
+  for(let k=0;k<50;k++){hh=ms[0].h*fs/100;L=ms.reduce((a,m)=>a+m.w*fs/100,0)+gap*fs*(n-1);R=L/span;
+    const ew=2*R*Math.sin(span/2)+hh*1.1,eh=R*(1-Math.cos(span/2))+hh*1.5;if(ew<=W*.92&&eh<=H*.8)break;fs*=.95}
+  const eh=R*(1-Math.cos(span/2))+hh,top=(H-eh)/2,us=[];
+  const cy=down?top+eh-hh/2-R:top+hh/2+R;let acc=-span/2,big=0;
+  ms.forEach((m,i)=>{if(m.w>ms[big].w)big=i});
+  ms.forEach((m,i)=>{const ww=m.w*fs/100,a=acc+(ww/2)/R;acc+=(ww+gap*fs)/R;
+    const x=W/2+R*Math.sin(a),y=down?cy+R*Math.cos(a):cy-R*Math.cos(a),r=(down?-a:a)*180/Math.PI;
+    us.push({ids:[i],font:f,fs,x,y,r,mods:i===big?'acc':(i%3===1?'outline':''),from:{x:W/2,y:down?cy:cy,r:0,s:.2}})});
+  return us;
+}
+// pyramid: a tip of one word widening into a base, each row a little bigger
+function compPyramid(words){
+  const f=pick(['f-cond','f-black','f-impact']),n=words.length,sizes=[];let left=n,k=1;
+  while(left>0){sizes.push(Math.min(k,left));left-=k;k++}
+  if(sizes.length>1&&sizes[sizes.length-1]<sizes[sizes.length-2]-1){const l=sizes.pop();sizes[sizes.length-1]+=l}
+  const inv=RR()<.3;if(inv)sizes.reverse();   // upside-down: wide rows first, but words stay in reading order
+  const rows=[];let i=0;for(const z of sizes){rows.push(words.slice(i,i+z).map((_,j)=>i+j));i+=z}
+  const R=rows.length,us=rows.map((r,j)=>{const t=r.map(q=>words[q]).join(' '),m=measure(t,f),frac=R>1?(inv?1-j/(R-1):j/(R-1)):1,tw=W*(.34+.58*frac);
+    const fs=Math.min(100*tw/m.w,100*H*.3/m.h);return{ids:r,font:f,fs,w:m.w*fs/100,h:m.h*fs/100}});
+  let tot=us.reduce((a,u)=>a+u.h,0)*1.04;const sc=Math.min(1,H*.84/tot);us.forEach(u=>{u.fs*=sc;u.w*=sc;u.h*=sc});tot*=sc;
+  let y=(H-tot)/2;const tip=inv?R-1:0;
+  return us.map((u,j)=>{const yy=y+u.h/2;y+=u.h*1.04;return{ids:u.ids,font:u.font,fs:u.fs,x:W/2,y:yy,r:0,mods:j===tip?'acc':(j%2?'outline':''),from:{x:W/2,y:inv?-H*.2:H*1.2,r:0,s:1}}});
+}
+// big initial: the first letter as a giant drop-cap, the line set in a block beside it
+function compInitial(words){
+  const cf=pick(['f-serif','f-black','f-impact']),ch=(words[0].match(/\p{L}|\p{N}/u)||[words[0][0]])[0],cm=measure(ch,cf);
+  const cfs=Math.min(100*H*.86/cm.h,100*W*.34/cm.w),cw=cm.w*cfs/100,left=RR()<.65;
+  const cx=left?W*.05+cw/2:W*.95-cw/2;
+  const us=[{deco:true,text:ch,font:cf,fs:cfs,x:cx,y:H/2,r:0,op:.9,mods:'acc',from:{x:cx,y:H/2,r:0,s:1.4}}];
+  const rx0=left?cx+cw/2+W*.04:W*.05,rx1=left?W*.95:cx-cw/2-W*.04,rw=rx1-rx0,w0=W,h0=H;
+  let st;W=rw;H=h0*.8;try{st=words.length<=3?compStair(words):compStack(words)}finally{W=w0;H=h0}
+  for(const u of st){u.x+=rx0;u.y+=H*.1;u.from={x:u.x,y:u.y,r:u.r||0,s:1};u.mods=(u.mods||'').replace('acc','').trim();us.push(u)}
+  return us;
+}
+// caps: one word per row like a magazine cover, rows alternate face, width and side
+function compCaps(words){
+  const fa=pick(['f-black','f-impact','f-cond']),fb=pick(['f-serif','f-mono']),n=words.length,pad=H*.012;
+  let us=words.map((w,i)=>{const sm=isSmall(w)&&n>2,f=sm?fb:(i%2?fb:fa),m=measure(w,f),tw=sm?W*.22:(i%2?W*.5:W*.78);
+    const fs=Math.min(100*tw/m.w,100*H*.34/m.h);return{ids:[i],font:f,fs,w:m.w*fs/100,h:m.h*fs/100,sm}});
+  let tot=us.reduce((a,u)=>a+u.h+pad,0);const k=Math.min(1,H*.78/tot);us.forEach(u=>{u.fs*=k;u.w*=k;u.h*=k});tot=us.reduce((a,u)=>a+u.h+pad,0);
+  let y=(H-tot)/2-H*.03,big=0;us.forEach((u,i)=>{if(u.fs*u.w>us[big].fs*us[big].w)big=i});
+  return us.map((u,i)=>{const yy=y+u.h/2;y+=u.h+pad;const side=u.sm?.5:(i%2?.72:.32),x=Math.min(W*.95-u.w/2,Math.max(W*.05+u.w/2,W*side));
+    return{ids:u.ids,font:u.font,fs:u.fs,x,y:yy,r:0,mods:i===big?'acc':(u.font===fb&&!u.sm?'':i%3===2?'outline':''),from:{x:i%2?W*1.3:-W*.3,y:yy,r:0,s:1}}});
+}
+// climb: words step up diagonally from one corner to the other, growing as they go
+function compClimb(words){
+  const f=pick(['f-cond','f-black','f-impact']),n=words.length,ms=words.map(w=>measure(w,f)),up=false,mir=RR()<.4,grow=i=>.55+.45*i/Math.max(1,n-1);
+  let fs=H*.3;for(let k=0;k<40;k++){const mw=Math.max(...ms.map((m,i)=>m.w*fs*grow(i)/100)),th=ms.reduce((a,m,i)=>a+m.h*fs*grow(i)/100,0)*1.02;if(mw<=W*.62&&th<=H*.78)break;fs*=.93}
+  const hs=ms.map((m,i)=>m.h*fs*grow(i)/100*1.02),ws=ms.map((m,i)=>m.w*fs*grow(i)/100),tot=hs.reduce((a,b)=>a+b,0);
+  let y=up?(H+tot)/2:(H-tot)/2-H*.03;
+  return words.map((w,i)=>{const t0=n>1?i/(n-1):.5,t=mir?1-t0:t0,x0=W*.06+ws[i]/2,x1=W*.94-ws[i]/2,x=x0+(x1-x0)*t,yy=up?y-hs[i]/2:y+hs[i]/2;y+=up?-hs[i]:hs[i];
+    return{ids:[i],font:f,fs:fs*grow(i),x,y:yy,r:0,mods:i===n-1?'acc':(i%2?'outline':''),from:{x:x-W*.15,y:yy+(up?H*.2:-H*.2),r:0,s:1}}});
+}
+// wave: one row of words riding a gentle wave, tilted with the slope
+function compWave(words){
+  const f=pick(['f-cond','f-black','f-impact','f-serif']),n=words.length,ms=words.map(w=>measure(w,f)),gap=.42,ph=rnd(0,Math.PI);
+  let fs=H*.3;for(let k=0;k<40;k++){const tw=ms.reduce((a,m)=>a+m.w*fs/100,0)+gap*fs*(n-1);if(tw<=W*.9&&ms[0].h*fs/100<=H*.3)break;fs*=.94}
+  const tw=ms.reduce((a,m)=>a+m.w*fs/100,0)+gap*fs*(n-1),A=Math.min(H*.2,(H*.86-ms[0].h*fs/100)/2);let x=(W-tw)/2,big=0;
+  ms.forEach((m,i)=>{if(m.w>ms[big].w)big=i});
+  return words.map((w,i)=>{const ww=ms[i].w*fs/100,cx=x+ww/2;x+=ww+gap*fs;const t=(cx/W)*Math.PI*1.6+ph,y=H/2+A*Math.sin(t),r=Math.cos(t)*5;
+    return{ids:[i],font:f,fs,x:cx,y,r,mods:i===big?'acc':(i%3===2?'outline':''),from:{x:cx,y:y+(i%2?H*.3:-H*.3),r:0,s:1}}});
+}
+// sandwich: first and last word huge top and bottom, the rest small in between
+function compSandwich(words){
+  const n=words.length,bf=pick(['f-black','f-impact','f-cond']),sf=pick(['f-mono','f-serif']);
+  const big=(i,yf,fromY)=>{const m=measure(words[i],bf),fs=Math.min(100*W*.84/m.w,100*H*.34/m.h);return{ids:[i],font:bf,fs,x:W/2,y:H*yf,r:0,h:m.h*fs/100,mods:'',from:{x:W/2,y:fromY,r:0,s:1}}};
+  const top=big(0,.25,-H*.3),bot=big(n-1,.75,H*1.3);bot.mods='acc';
+  const mid=words.map((_,i)=>i).slice(1,-1),room=H*.5-(top.h+bot.h)/2,us=[top,bot];
+  if(mid.length){const rows=chunk(mid,words,18),rh=Math.max(H*.03,room*.8/rows.length);
+    rows.forEach((r,j)=>{const m=measure(r.map(i=>words[i]).join(' '),sf),fs=Math.min(100*W*.7/m.w,100*rh*.9/m.h),y=H/2+(j-(rows.length-1)/2)*rh;
+      us.push({ids:r,font:sf,fs,x:W/2,y,r:0,mods:'',from:{x:W/2,y,r:0,s:0}})})}
+  // keep the big words clear of the middle if it got crowded
+  const midH=us.slice(2).reduce((a,u)=>a,0);top.y=Math.min(top.y,H/2-room/2-top.h/2+top.h*.02);bot.y=Math.max(bot.y,H/2+room/2+bot.h/2-bot.h*.02);
+  return us.map(u=>{delete u.h;return u});
+}
+// billboard: the key word printed huge and faint behind, the full line crisp on top
+function compBillboard(words){
+  let k=0;words.forEach((w,i)=>{if(!isSmall(w)&&w.length>words[k].length||isSmall(words[k]))k=i});
+  const df=pick(['f-black','f-impact']),dm=measure(words[k],df),dfs=Math.min(100*W*.96/dm.w,100*H*.7/dm.h);
+  const us=[{deco:true,text:words[k],font:df,fs:dfs,x:W/2,y:H/2,r:0,op:.16,mods:'outline',from:{x:W/2,y:H/2,r:0,s:1.15}}];
+  const w0=W,h0=H;let st;W=w0*.86;H=h0*.62;try{st=words.length<=3?compCenter(words):compStack(words)}finally{W=w0;H=h0}
+  for(const u of st){u.x+=W*.07;u.y+=H*.19;u.from={x:u.x,y:u.y,r:0,s:1};us.push(u)}
+  return us;
+}
+const upr=d=>{d=((d+180)%360+360)%360-180;return Math.abs(d)>90?d+(d>0?-180:180):d};
+// ===== 15 prototype layouts =====
+// spiral: the line winds inward, each word following the curve
+function compSpiral(words){
+  const f=pick(['f-cond','f-black','f-impact']),ms=words.map(w=>measure(w,f)),n=words.length,cx=W/2,cy=H/2,R0=Math.min(W,H)*.36,gap=.4,sx=Math.min(1.3,W*.4/(Math.min(W,H)*.36));
+  let fs=H*.16,ok=false;
+  for(let k=0;k<50&&!ok;k++){let th=-Math.PI*.95,R=R0;ok=true;
+    for(const m of ms){const ww=m.w*fs/100+gap*fs;th+=ww/R;R=R0*(1-.42*(th+Math.PI*.95)/(Math.PI*2));if(R<R0*.4)ok=false}
+    if(!ok)fs*=.93}
+  let th=-Math.PI*.95,R=R0;const us=[];
+  ms.forEach((m,i)=>{const ww=m.w*fs/100;const a=th+(ww/2)/R;th+=(ww+gap*fs)/R;R=R0*(1-.42*(th+Math.PI*.95)/(Math.PI*2));
+    const rr=R0*(1-.42*(a+Math.PI*.95)/(Math.PI*2)),x=cx+rr*Math.cos(a)*sx,y=cy+rr*Math.sin(a);
+    us.push({ids:[i],font:f,fs,x,y,r:upr(a*180/Math.PI+90),mods:i===n-1?'acc':(i%3===1?'outline':''),from:{x:cx,y:cy,r:0,s:.1}})});
+  return us;
+}
+// corner: the line runs along the top edge and turns down the right side
+function compCorner(words){
+  const f=pick(['f-cond','f-black','f-impact']),n=words.length,h=Math.ceil(n/2),A=words.map((_,i)=>i).slice(0,h),B=words.map((_,i)=>i).slice(h);
+  const ma=measure(A.map(i=>words[i]).join(' '),f),fa=Math.min(100*W*.72/ma.w,100*H*.24/ma.h),ha=ma.h*fa/100,wa=ma.w*fa/100;
+  const us=[{ids:A,font:f,fs:fa,x:W*.05+wa/2,y:H*.07+ha/2,r:0,mods:'',from:{x:-W*.3,y:H*.07+ha/2,r:0,s:1}}];
+  if(B.length){const mb=measure(B.map(i=>words[i]).join(' '),f),fb=Math.min(100*(H*.88-ha)/mb.w,100*W*.2/mb.h),hb=mb.h*fb/100,wb=mb.w*fb/100;
+    us.push({ids:B,font:f,fs:fb,x:W*.95-hb/2,y:H*.07+ha+H*.03+wb/2,r:90,mods:'acc',from:{x:W*.95-hb/2,y:H*1.3,r:90,s:1}})}
+  return us;
+}
+// echo: the line three times, small and faint growing to big and solid
+function compEcho(words){
+  const f=pick(['f-cond','f-black','f-impact']),t=words.join(' '),m=measure(t,f),fs=Math.min(100*W*.86/m.w,100*H*.22/m.h),h=m.h*fs/100;
+  const us=[],y3=H*.5+h*.9;[[.5,.22,2.3],[.72,.45,1.25]].forEach(([k,op,d])=>{us.push({deco:true,text:t,font:f,fs:fs*k,x:W/2,y:y3-h*d,r:0,op,mods:'',from:{x:W/2,y:y3,r:0,s:k}})});
+  us.push({ids:words.map((_,i)=>i),font:f,fs,x:W/2,y:y3,r:0,mods:'acc',from:{x:W/2,y:H*.5,r:0,s:.5}});
+  return us;
+}
+// mirror: the line, with a faint upside-down reflection under it
+function compMirror(words){
+  const f=pick(['f-cond','f-black','f-serif','f-impact']),t=words.join(' '),m=measure(t,f),fs=Math.min(100*W*.86/m.w,100*H*.3/m.h),h=m.h*fs/100,y=H*.42;
+  return[{ids:words.map((_,i)=>i),font:f,fs,x:W/2,y,r:0,mods:'',from:{x:W/2,y:y-H*.2,r:0,s:1}},
+         {deco:true,text:t,font:f,fs,x:W/2,y:y+h*1.02,r:0,op:.28,mods:'mirror',from:{x:W/2,y:y+h*1.02+H*.2,r:0,s:1}}];
+}
+// quote: oversized quotation marks framing the line in a serif face
+function compQuote(words){
+  const f='f-serif',sw=measure(words.join(' '),f),rows=chunk(words.map((_,i)=>i),words,words.length>6?16:12);
+  const qm=measure('“',f),qfs=Math.min(H*.55,100*H*.5/qm.h),qw=qm.w*qfs/100;
+  const tw=W*.9-2*qw,us=[];let tot=0;const rs=rows.map(r=>{const m=measure(r.map(i=>words[i]).join(' '),f),fs=Math.min(100*tw/m.w,100*H*.22/m.h);tot+=m.h*fs/100;return{r,fs,h:m.h*fs/100}});
+  const k=Math.min(1,H*.66/tot);let y=(H-tot*k)/2;
+  rs.forEach((o,j)=>{const hh=o.h*k;us.push({ids:o.r,font:f,fs:o.fs*k,x:W/2,y:y+hh/2,r:0,mods:j===rs.length-1?'acc':'',from:{x:W/2,y:y+hh/2+H*.05,r:0,s:1}});y+=hh});
+  us.push({deco:true,text:'“',font:f,fs:qfs,x:W*.05+qw/2,y:H*.3,r:0,op:.5,mods:'acc',from:{x:W*.05+qw/2,y:H*.3,r:0,s:1.3}});
+  us.push({deco:true,text:'”',font:f,fs:qfs,x:W*.95-qw/2,y:H*.72,r:0,op:.5,mods:'acc',from:{x:W*.95-qw/2,y:H*.72,r:0,s:1.3}});
+  return us;
+}
+// typewriter: small mono text set left like a page, with a block cursor at the end
+function compTypewriter(words){
+  const f='f-mono',rows=chunk(words.map((_,i)=>i),words,14);let fs=H*.14;
+  for(let k=0;k<40;k++){const mw=Math.max(...rows.map(r=>measure(r.map(i=>words[i]).join(' '),f).w))*fs/100;if(mw<=W*.78&&rows.length*fs*1.25<=H*.7)break;fs*=.93}
+  const lh=fs*1.25,top=(H-rows.length*lh)/2,x0=W*.12,us=[];let lastEnd=0,lastY=0;
+  rows.forEach((r,j)=>{const t=r.map(i=>words[i]).join(' '),w=measure(t,f).w*fs/100,y=top+lh*(j+.5);us.push({ids:r,font:f,fs,x:x0+w/2,y,r:0,mods:j===rows.length-1?'acc':'',from:{x:x0+w/2,y,r:0,s:1}});lastEnd=x0+w;lastY=y});
+  us.push({deco:true,text:'▌',font:f,fs,x:lastEnd+fs*.45,y:lastY,r:0,op:.8,mods:'acc',from:{x:lastEnd+fs*.45,y:lastY,r:0,s:1}});
+  return us;
+}
+// headline: a small kicker above, a giant headline, a small line beneath
+function compHeadline(words){
+  const n=words.length;let k=0;words.forEach((w,i)=>{if(!isSmall(w)&&w.length>words[k].length||isSmall(words[k]))k=i});
+  const before=words.map((_,i)=>i).slice(0,k),after=words.map((_,i)=>i).slice(k+1),hf=pick(['f-black','f-impact','f-cond']);
+  const hm=measure(words[k],hf),hfs=Math.min(100*W*.86/hm.w,100*H*.42/hm.h),hh=hm.h*hfs/100,us=[{ids:[k],font:hf,fs:hfs,x:W/2,y:H/2,r:0,mods:'acc',from:{x:W/2,y:H/2,r:0,s:1.3}}];
+  const side=(ids,dir,f)=>{if(!ids.length)return;const m=measure(ids.map(i=>words[i]).join(' '),f),fs=Math.min(100*W*.7/m.w,H*.07),y=H/2+dir*(hh/2+fs*.95);us.push({ids,font:f,fs,x:W/2,y,r:0,mods:'',from:{x:W/2,y:y+dir*H*.1,r:0,s:1}})};
+  side(before,-1,'f-mono');side(after,1,'f-serif');return us;
+}
+// pillars: the line split into two tall vertical columns side by side
+function compPillars(words){
+  const f=pick(['f-cond','f-black','f-impact']),n=words.length,h=Math.ceil(n/2),G=[words.map((_,i)=>i).slice(0,h),words.map((_,i)=>i).slice(h)].filter(g=>g.length);
+  const us=[];G.forEach((g,j)=>{const m=measure(g.map(i=>words[i]).join(' '),f),fs=Math.min(100*H*.84/m.w,100*W*.2/m.h),x=G.length>1?W*(j?.62:.38):W/2;
+    us.push({ids:g,font:f,fs,x,y:H/2,r:-90,mods:j?'acc':'outline',from:{x,y:j?-H*.4:H*1.4,r:-90,s:1}})});
+  return us;
+}
+// banners: each word hangs vertically from the top like a row of flags
+function compBanners(words){
+  const f=pick(['f-cond','f-impact','f-black']),n=words.length,ms=words.map(w=>measure(w,f)),cw=W*.86/n;
+  let fs=Math.min(...ms.map(m=>Math.min(100*H*.78/m.w,100*cw*.85/m.h)));
+  return words.map((w,i)=>{const len=ms[i].w*fs/100,x=W*.07+cw*(i+.5),y=H*.08+len/2;return{ids:[i],font:f,fs,x,y,r:90,mods:i%2?'outline':(len===Math.max(...ms.map(m=>m.w*fs/100))?'acc':''),from:{x,y:-len,r:90,s:1}}});
+}
+// fan: words radiate from a point at the bottom like rays
+function compFan(words){
+  const f=pick(['f-cond','f-black','f-impact']),n=words.length,ms=words.map(w=>measure(w,f)),ox=W/2,oy=H*.96,spread=Math.min(150,30+n*20)*Math.PI/180;
+  let fs=H*.2;const maxW=Math.max(...ms.map(m=>m.w));for(let k=0;k<40;k++){if(maxW*fs/100+H*.12+ms[0].h*fs/100<=Math.min(H*.84,W*.42))break;fs*=.93}
+  const inner=H*.12;
+  return words.map((w,i)=>{const a=-Math.PI/2-spread/2+spread*(n>1?i/(n-1):.5),len=ms[i].w*fs/100,d=inner+len/2,x=ox+d*Math.cos(a),y=oy+d*Math.sin(a);
+    return{ids:[i],font:f,fs,x,y,r:upr(a*180/Math.PI),mods:i===n-1?'acc':(i%2?'outline':''),from:{x:ox,y:oy,r:upr(a*180/Math.PI),s:.2}}});
+}
+// ransom: every word in a different face, size and slight tilt, packed into rows
+function compRansom(words){
+  const faces=['f-cond','f-serif','f-impact','f-black','f-mono'],maxW=W*.86,cfg=words.map((w,i)=>({f:faces[(i*3+hashStr(w))%faces.length],k:.6+((hashStr(w)>>>3)%50)/100,r:((hashStr(w)>>>5)%9)-4}));
+  const lay=base=>{const rows=[];let row=[],rw=0;words.forEach((w,i)=>{const c=cfg[i],m=measure(w,c.f),fs=base*c.k,ww=m.w*fs/100,hh=m.h*fs/100,gap=base*.18;if(row.length&&rw+gap+ww>maxW){rows.push({row,rw});row=[];rw=0}row.push({i,c,fs,ww,hh});rw+=(row.length>1?gap:0)+ww});if(row.length)rows.push({row,rw});return rows};
+  let base=H*.3,rows;for(let k=0;k<40;k++){rows=lay(base);const th=rows.reduce((a,r)=>a+Math.max(...r.row.map(x=>x.hh))*1.1,0);if(th<=H*.78&&rows.every(r=>r.rw<=maxW))break;base*=.92}
+  const tot=rows.reduce((a,r)=>a+Math.max(...r.row.map(x=>x.hh))*1.1,0),us=[];let y=(H-tot)/2;
+  for(const r of rows){const rh=Math.max(...r.row.map(x=>x.hh))*1.1;let x=(W-r.rw)/2;for(const c of r.row){us.push({ids:[c.i],font:c.c.f,fs:c.fs,x:x+c.ww/2,y:y+rh/2,r:c.c.r,mods:c.i%4===1?'acc':(c.i%4===3?'outline':''),from:{x:x+c.ww/2,y:y+rh/2,r:c.c.r*4,s:0}});x+=c.ww+base*.18}y+=rh}
+  return us;
+}
+// tilt: a stacked block where each row leans the opposite way
+function compTilt(words){
+  const st=compStack(words);st.forEach((u,i)=>{u.r=i%2?3.5:-3.5;u.fs*=.92;u.from={x:u.x+(i%2?W*.6:-W*.6),y:u.y,r:u.r*3,s:1}});return st;
+}
+// bookends: first and last word stand vertical at the edges, the rest in the middle
+function compBookends(words){
+  const n=words.length,f=pick(['f-cond','f-impact']),cf=pick(['f-black','f-serif']);
+  const side=(i,left)=>{const m=measure(words[i],f),fs=Math.min(100*H*.86/m.w,100*W*.16/m.h),th=m.h*fs/100,x=left?W*.04+th/2:W*.96-th/2;return{u:{ids:[i],font:f,fs,x,y:H/2,r:left?-90:90,mods:left?'':'acc',from:{x:left?-W*.2:W*1.2,y:H/2,r:left?-90:90,s:1}},th}};
+  const a=side(0,true),b=side(n-1,false),mid=words.map((_,i)=>i).slice(1,-1),us=[a.u,b.u];
+  if(mid.length){const x0=W*.04+a.th+W*.04,x1=W*.96-b.th-W*.04,w0=W,h0=H;let st;W=x1-x0;H=h0*.8;try{st=compStack(mid.map(i=>words[i]))}finally{W=w0;H=h0}
+    for(const u of st){u.ids=u.ids.map(k=>mid[k]);u.x+=x0;u.y+=H*.1;u.from={x:u.x,y:u.y,r:0,s:1};u.mods=(u.mods||'').replace('acc','').trim();us.push(u)}}
+  return us;
+}
+// diamond: rows grow then shrink, like a diamond
+function compDiamond(words){
+  const f=pick(['f-cond','f-black','f-impact']),n=words.length,sizes=[];let l=n,k=1,up=true;
+  while(l>0){sizes.push(Math.min(k,l));l-=k;if(up&&k>=Math.ceil(Math.sqrt(n)))up=false;k+=up?1:-1;if(k<1)k=1}
+  const rows=[];let i=0;for(const z of sizes){rows.push(words.slice(i,i+z).map((_,j)=>i+j));i+=z}
+  const R=rows.length,mid=(R-1)/2,us=rows.map((r,j)=>{const m=measure(r.map(q=>words[q]).join(' '),f),frac=R>1?1-Math.abs(j-mid)/Math.max(1,mid):1,tw=W*(.3+.55*frac);const fs=Math.min(100*tw/m.w,100*H*.24/m.h);return{ids:r,fs,h:m.h*fs/100}});
+  let tot=us.reduce((a,u)=>a+u.h,0)*1.04;const sc=Math.min(1,H*.82/tot);tot*=sc;let y=(H-tot)/2;
+  return us.map((u,j)=>{const hh=u.h*sc,yy=y+hh/2;y+=hh*1.04;return{ids:u.ids,font:f,fs:u.fs*sc,x:W/2,y:yy,r:0,mods:Math.abs(j-mid)<.6?'acc':(j%2?'outline':''),from:{x:W/2,y:H/2,r:0,s:.2}}});
+}
+// ring: the first word large in the centre, the rest orbiting it on an ellipse
+function compRing(words){
+  const n=words.length,cf=pick(['f-black','f-impact','f-serif']),rf=pick(['f-cond','f-mono']),cm=measure(words[0],cf);
+  const cfs=Math.min(100*W*.4/cm.w,100*H*.3/cm.h),us=[{ids:[0],font:cf,fs:cfs,x:W/2,y:H/2,r:0,mods:'acc',from:{x:W/2,y:H/2,r:0,s:.3}}];
+  const rest=words.map((_,i)=>i).slice(1),rx=W*.38,ry=H*.36;
+  rest.forEach((id,j)=>{const a=-Math.PI/2+j*2*Math.PI/rest.length,m=measure(words[id],rf),fs=Math.min(100*W*.2/m.w,H*.1),x=W/2+rx*Math.cos(a),y=H/2+ry*Math.sin(a);
+    us.push({ids:[id],font:rf,fs,x,y,r:0,mods:j%2?'outline':'',from:{x:W/2,y:H/2,r:0,s:0}})});
+  return us;
+}
+
+  const COMPS = {
+    zigzag: compZigzag,
+    cross: compCross,
+    frame: compFrame,
+    tower: compTower,
+    chaos: compChaos,
+    stack: compStack,
+    hero: compHero,
+    scatter: compScatter,
+    diag: compDiag,
+    center: compCenter,
+    flow: compFlow,
+    stair: compStair,
+    column: compColumn,
+    split: compSplit,
+    grid: compGrid,
+    arc: compArc,
+    pyramid: compPyramid,
+    initial: compInitial,
+    caps: compCaps,
+    climb: compClimb,
+    wave: compWave,
+    sandwich: compSandwich,
+    billboard: compBillboard,
+    spiral: compSpiral,
+    corner: compCorner,
+    echo: compEcho,
+    mirror: compMirror,
+    quote: compQuote,
+    typewriter: compTypewriter,
+    headline: compHeadline,
+    pillars: compPillars,
+    banners: compBanners,
+    fan: compFan,
+    ransom: compRansom,
+    tilt: compTilt,
+    bookends: compBookends,
+    diamond: compDiamond,
+    ring: compRing,
+  };
+
+  // Word-count guards from the original director.
+  const FITS = {
+    stair: (n) => n <= 7,
+    column: (n) => n <= 7,
+    grid: (n) => n <= 9,
+    zigzag: (n) => n >= 2 && n <= 6,
+    cross: (n) => n >= 3 && n <= 10,
+    frame: (n) => n >= 4 && n <= 10,
+    tower: (n) => n >= 3 && n <= 9,
+    chaos: (n) => n >= 2 && n <= 9,
+    arc: (n) => n >= 3 && n <= 8,
+    pyramid: (n) => n >= 3 && n <= 10,
+    caps: (n) => n >= 3 && n <= 7,
+    climb: (n) => n >= 3 && n <= 7,
+    wave: (n) => n >= 3 && n <= 7,
+    sandwich: (n) => n >= 3 && n <= 12,
+    billboard: (n) => n >= 2 && n <= 9,
+    spiral: (n) => n >= 3 && n <= 5,
+    corner: (n) => n >= 2 && n <= 10,
+    echo: (n) => n >= 2 && n <= 7,
+    mirror: (n) => n >= 2 && n <= 8,
+    quote: (n) => n >= 3 && n <= 14,
+    typewriter: (n) => n >= 2 && n <= 16,
+    headline: (n) => n >= 2 && n <= 10,
+    pillars: (n) => n >= 3 && n <= 10,
+    banners: (n) => n >= 3 && n <= 7,
+    fan: (n) => n >= 3 && n <= 5,
+    ransom: (n) => n >= 3 && n <= 10,
+    tilt: (n) => n >= 3 && n <= 10,
+    bookends: (n) => n >= 3 && n <= 9,
+    diamond: (n) => n >= 4 && n <= 12,
+    ring: (n) => n >= 4 && n <= 7,
+    initial: (n) => n >= 2 && n <= 12,
+  };
+
+  function layoutFor(words, ctx, forced, prevLayout) {
+    const n = words.length;
+    const fits = (L) => (FITS[L] ? FITS[L](n) : true);
+    if (forced && forced !== "auto" && forced !== "classic" && COMPS[forced]) {
+      return fits(forced) ? forced : "flow";
+    }
+    const h = hashStr(words.join(" ").toLowerCase());
+    const chaosEff = Math.max(0, Math.min(1, Number(ctx.chaos) || 0));
+    if (chaosEff > 0 && n >= 3 && !(ctx.dur && ctx.dur < 1.5) && h % 100 < chaosEff * 100) {
+      const pool = ["zigzag", "cross", "frame", "tower", "chaos"].filter(fits);
+      if (pool.length) {
+        let L = pool[(h >>> 8) % pool.length];
+        if (L === prevLayout && pool.length > 1) L = pool[((h >>> 8) + 1) % pool.length];
+        return L;
+      }
+    }
+    if (n <= 2) return "hero";
+    if (ctx.dur && ctx.dur < 1.5) return n <= 6 ? "center" : "flow";
+    if (ctx.first) return n <= 6 ? "hero" : "diag";
+    if (ctx.last) return n <= 9 ? "stack" : "flow";
+    const pool = (
+      n <= 4
+        ? ["stair", "column", "grid", "split", "arc", "initial", "climb", "billboard", "headline", "echo", "mirror", "corner", "pillars", "banners", "fan", "ring"]
+        : n <= 7
+        ? ["flow", "stair", "split", "column", "grid", "arc", "pyramid", "caps", "initial", "climb", "wave", "sandwich", "billboard", "spiral", "corner", "echo", "mirror", "quote", "typewriter", "headline", "pillars", "banners", "fan", "ransom", "tilt", "bookends", "diamond", "ring"]
+        : n <= 12
+        ? ["flow", "split", "stack", "pyramid", "initial", "sandwich", "quote", "typewriter", "ransom", "tilt", "diamond", "corner", "pillars"]
+        : ["flow", "stack", "typewriter", "quote"]
+    ).filter(fits);
+    let L = pool[((ctx.k || 0) + (ctx.rep || 0)) % pool.length];
+    if (L === prevLayout && pool.length > 1) L = pool[((ctx.k || 0) + (ctx.rep || 0) + 1) % pool.length];
+    return L;
+  }
+
+  function composeOne(words, opts, prevLayout) {
+    const layout = layoutFor(words, opts, opts.layout, prevLayout);
+    RNG = seeded(hashStr(words.join(" ").toLowerCase() + "|" + layout + "|" + (opts.rep || 0)));
+    try {
+      const units = COMPS[layout](words);
+      if (opts.chorus) {
+        let big = null;
+        for (const u of units) if (!u.deco && (!big || u.fs > big.fs)) big = u;
+        if (big) big.mods = ((big.mods || "").replace("outline", "").trim() + " acc").trim();
+      }
+      return { layout, units };
+    } finally {
+      RNG = null;
+    }
+  }
+
+  // Rotated footprint then shrink/nudge until nothing overlaps (ported).
+  function boxOf(u, words) {
+    const txt = u.deco ? u.text : u.ids.map((i) => words[i]).join(" ");
+    const m = measure(txt, u.font);
+    const k = u.fs / 100;
+    const w = m.w * k;
+    const h = m.h * k;
+    const a = Math.abs((u.r || 0) * Math.PI) / 180;
+    const c = Math.cos(a);
+    const sn = Math.sin(a);
+    const bw = w * c + h * sn;
+    const bh = w * sn + h * c;
+    return { x0: u.x - bw / 2, x1: u.x + bw / 2, y0: u.y - bh / 2, y1: u.y + bh / 2, w, h };
+  }
+
+  function fit(units, words) {
+    const m = Math.min(W, H) * 0.02;
+    for (const u of units) {
+      if (u.deco) continue;
+      for (let k = 0; k < 8; k++) {
+        const b = boxOf(u, words);
+        const bw = b.x1 - b.x0;
+        const bh = b.y1 - b.y0;
+        if (bw > W - 2 * m || bh > H - 2 * m) {
+          u.fs *= 0.9;
+          continue;
+        }
+        if (b.x0 < m) u.x += m - b.x0;
+        if (b.x1 > W - m) u.x -= b.x1 - (W - m);
+        if (b.y0 < m) u.y += m - b.y0;
+        if (b.y1 > H - m) u.y -= b.y1 - (H - m);
+        break;
+      }
+    }
+    return units;
+  }
+
+  function declutter(units, words) {
+    const real = units.filter((u) => !u.deco);
+    if (real.length < 2 && !real.some((u) => boxOf(u, words).x1 > W)) return fit(units, words);
+    const pad = Math.min(W, H) * 0.012;
+    real.forEach((u) => (u.fs0 = u.fs0 || u.fs));
+    for (let it = 0; it < 80; it++) {
+      let hit = false;
+      const B = real.map((u) => boxOf(u, words));
+      for (let i = 0; i < real.length; i++) {
+        for (let j = i + 1; j < real.length; j++) {
+          const a = B[i];
+          const b = B[j];
+          if (a.x0 < b.x1 + pad && b.x0 < a.x1 + pad && a.y0 < b.y1 + pad && b.y0 < a.y1 + pad) {
+            hit = true;
+            const big = a.w * a.h > b.w * b.h ? i : j;
+            const sm = big === i ? j : i;
+            if (real[big].fs > real[big].fs0 * 0.5) real[big].fs *= 0.92;
+            if (real[sm].fs > real[sm].fs0 * 0.6) real[sm].fs *= 0.97;
+            const ox = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+            const oy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+            const ui = real[i];
+            const uj = real[j];
+            if (ox < oy) {
+              const d = (ui.x < uj.x ? -1 : 1) * (ox + pad) * 0.3;
+              ui.x += d;
+              uj.x -= d;
+            } else {
+              const d = (ui.y < uj.y ? -1 : 1) * (oy + pad) * 0.3;
+              ui.y += d;
+              uj.y -= d;
+            }
+          }
+        }
+      }
+      if (!hit) break;
+    }
+    return fit(units, words);
+  }
+
+  const THEME_SETS = {
+    mixed: ["slam", "drop", "zoom", "spin", "fade", "wipe", "rise", "pop", "collide", "gravity", "flip", "swing", "stretch", "squash", "rubber", "skew", "fly", "orbit", "split", "iris", "cascade", "wave"],
+    energetic: ["collide", "gravity", "slam", "drop", "pop", "spin", "zoom", "stretch", "squash", "rubber", "fly", "flip", "skew"],
+    smooth: ["fade", "wipe", "rise", "zoom", "iris", "split", "swing", "cascade", "wave", "orbit"],
+    letters: ["cascade", "wave"],
+  };
+
+  function pickTransition(text, theme, rep, lastTheme, low) {
+    if (low) return pick(["fade", "rise", "wipe"]);
+    if (THEME_SETS[theme] && !["mixed", "energetic", "smooth", "letters"].includes(theme)) return theme;
+    const name = THEME_SETS[theme] ? theme : "mixed";
+    let set = THEME_SETS[name];
+    if (name === "mixed" && lastTheme && set.includes(lastTheme)) {
+      const filtered = set.filter((t) => t !== lastTheme);
+      if (filtered.length) set = filtered;
+    }
+    const j = hashStr((text || "").toLowerCase()) + (rep || 0) * 5;
+    return set[j % set.length];
+  }
+
+  function transitionIn(theme, u, i, w, h) {
+    const X = w || W;
+    const Y = h || H;
+    switch (theme) {
+      case "slam":
+        return { x: u.x + (i % 2 ? 1 : -1) * X * 0.7, y: u.y, r: u.r || 0, s: 1 };
+      case "drop":
+        return { x: u.x, y: -Y * 0.45, r: (u.r || 0) + rnd(-8, 8), s: 1 };
+      case "zoom":
+        return { x: u.x, y: u.y, r: u.r || 0, s: 3.2 };
+      case "spin":
+        return { x: u.x, y: u.y, r: (u.r || 0) + pick([-1, 1]) * 160, s: 0.15 };
+      case "fade":
+        return { x: u.x, y: u.y + Y * 0.03, r: u.r || 0, s: 1.04 };
+      case "wipe":
+        return { x: u.x, y: u.y, r: u.r || 0, s: 1 };
+      case "rise":
+        return { x: u.x, y: u.y + Y * 0.06, r: u.r || 0, s: 1 };
+      case "pop":
+        return { x: u.x, y: u.y, r: u.r || 0, s: 0.3 };
+      case "collide":
+        return { x: u.x, y: u.y, r: u.r || 0, s: 1 };
+      case "gravity":
+        return { x: u.x + rnd(-X * 0.03, X * 0.03), y: -Y * 0.45 - i * Y * 0.08, r: (u.r || 0) + rnd(-14, 14), s: 1 };
+      case "flip":
+        return { x: u.x, y: u.y, r: u.r || 0, s: 1, ex: "rotateX(-100deg)", id: "rotateX(0deg)" };
+      case "swing":
+        return { x: u.x, y: u.y, r: u.r || 0, s: 1, ex: `rotateY(${i % 2 ? 95 : -95}deg)`, id: "rotateY(0deg)" };
+      case "stretch":
+        return { x: u.x + (i % 2 ? 1 : -1) * X * 0.25, y: u.y, r: u.r || 0, s: 1, ex: "scale(3.2,.35)", id: "scale(1,1)" };
+      case "squash":
+        return { x: u.x, y: u.y, r: u.r || 0, s: 1, ex: "scale(1.4,0)", id: "scale(1,1)" };
+      case "rubber":
+        return { x: u.x, y: u.y, r: u.r || 0, s: 1, ex: "scale(.2,1.9)", id: "scale(1,1)" };
+      case "skew":
+        return { x: u.x, y: u.y + Y * 0.25, r: u.r || 0, s: 1, ex: "skewX(-38deg)", id: "skewX(0deg)" };
+      case "fly": {
+        const a = RR() * Math.PI * 2;
+        const d = Math.max(X, Y) * 0.8;
+        return { x: u.x + Math.cos(a) * d, y: u.y + Math.sin(a) * d, r: (u.r || 0) + rnd(-120, 120), s: 0.6 };
+      }
+      case "orbit": {
+        const cx = X / 2;
+        const cy = Y / 2;
+        const dx = u.x - cx;
+        const dy = u.y - cy;
+        const a = pick([-1, 1]) * 1.4;
+        const c = Math.cos(a);
+        const sn = Math.sin(a);
+        return { x: cx + dx * c - dy * sn, y: cy + dx * sn + dy * c, r: (u.r || 0) + a * 57, s: 0.5 };
+      }
+      case "split":
+        return { x: u.x, y: u.y, r: u.r || 0, s: 1 };
+      case "iris":
+        return { x: u.x, y: u.y, r: u.r || 0, s: 1.08 };
+      case "cascade":
+        return { x: u.x, y: u.y, r: u.r || 0, s: 1, letters: true };
+      case "wave":
+        return { x: u.x, y: u.y, r: u.r || 0, s: 1, letters: true };
+      default:
+        return { x: u.x, y: u.y, r: u.r || 0, s: 1 };
+    }
+  }
+
+  function composeLine(text, opts) {
+    const o = opts || {};
+    const words = tokenize(text);
+    if (!words.length) return { layout: "", units: [], words: [] };
+    W = Number(o.W) || 1920;
+    H = Number(o.H) || 1080;
+    measureImpl = o.measure || null;
+    const base = {
+      layout: o.layout || "auto",
+      chaos: o.chaos == null ? 0.35 : o.chaos,
+      dur: o.dur || 0,
+      first: !!o.first,
+      last: !!o.last,
+      chorus: !!o.chorus,
+      rep: o.repetition || 0,
+      k: o.k || 0,
+    };
+    const composed = composeOne(words, base, o.prevLayout);
+    composed.units = declutter(composed.units, words);
+    const theme = pickTransition(text, o.theme || "mixed", base.rep, o.lastTheme, o.lowPower);
+    return { layout: composed.layout, units: composed.units, theme, words };
+  }
+
+  function wordTimes(words, t0, t1) {
+    const span = Math.min((t1 - t0) * 0.72, words.length * 0.42);
+    const wt = words.map((w) => w.length + 2);
+    const tot = wt.reduce((a, b) => a + b, 0);
     let acc = 0;
-    return weights.map((w) => {
-      const t = start + (span * acc) / total;
-      acc += w;
-      return Math.round(t);
+    return wt.map((x) => {
+      const t = t0 + (span * acc) / tot;
+      acc += x;
+      return t;
     });
   }
 
@@ -83,22 +805,25 @@
       if (times[mid] <= posMs) {
         found = mid;
         lo = mid + 1;
-      } else {
-        hi = mid - 1;
-      }
+      } else hi = mid - 1;
     }
     return found;
   }
 
-  /**
-   * Monotonic playback clock. Feed it polled samples; it corrects gently and
-   * hard-snaps on pause, seek, track change or a large delta.
-   */
+  function wordTimesForLine(line, nextLine, words) {
+    if (!line) return [];
+    if (Array.isArray(line.words) && line.words.length) {
+      return line.words.map((w) => (typeof w === "number" ? w : Number(w.t_ms) || 0));
+    }
+    const t0 = Number(line.t_ms) || 0;
+    const t1 = nextLine ? Number(nextLine.t_ms) || t0 + 2400 : t0 + 2400;
+    return wordTimes(words || tokenize(line.text || ""), t0, t1);
+  }
+
   class LyricsClock {
     constructor() {
       this.reset(0, false, 0);
     }
-
     reset(positionMs, playing, at, durationMs) {
       this.anchorPos = Math.max(0, Number(positionMs) || 0);
       this.anchorAt = Number(at) || 0;
@@ -107,14 +832,11 @@
       this.offsetMs = 0;
       this.lastDelta = 0;
     }
-
     sample(positionMs, playing, at, durationMs) {
       const pos = Math.max(0, Number(positionMs) || 0);
       const now = Number(at) || 0;
       const wasPlaying = this.playing;
-      if (Number.isFinite(Number(durationMs)) && Number(durationMs) > 0) {
-        this.durationMs = Number(durationMs);
-      }
+      if (Number.isFinite(Number(durationMs)) && Number(durationMs) > 0) this.durationMs = Number(durationMs);
       if (!this.playing || !playing) {
         this.reset(pos, playing, now, this.durationMs);
         return;
@@ -131,7 +853,6 @@
       }
       this.playing = true;
     }
-
     position(at) {
       const now = Number(at) || 0;
       let pos = this.anchorPos + (this.playing ? now - this.anchorAt : 0);
@@ -141,595 +862,20 @@
     }
   }
 
-  function wordTimesForLine(line, nextLine) {
-    if (!line) return [];
-    if (Array.isArray(line.words) && line.words.length) {
-      return line.words.map((w) => (typeof w === "number" ? w : Number(w.t_ms) || 0));
-    }
-    const words = tokenizeLine(line.text || "");
-    const t0 = Number(line.t_ms) || 0;
-    const t1 = nextLine ? Number(nextLine.t_ms) || t0 + 2400 : t0 + 2400;
-    return estimateWordTimes(words, t0, t1);
-  }
-
-  function splitRows(words, maxRows) {
-    const n = Math.max(1, Math.min(maxRows || 3, Math.ceil(words.length / 3)));
-    const rows = Array.from({ length: n }, () => []);
-    const per = Math.ceil(words.length / n);
-    words.forEach((w, i) => rows[Math.min(n - 1, Math.floor(i / per))].push(w));
-    return rows.filter((r) => r.length);
-  }
-
-  function unit(text, x, y, size, opts) {
-    const t = String(text || "");
-    // Rough fit: keep the estimated word box inside the stage. Detailed
-    // declutter comes in a later pass, but this prevents egregious overflow.
-    const half = Math.min(44, t.length * size * 0.30);
-    return {
-      text: t,
-      x: Math.max(half + 2, Math.min(98 - half, x)),
-      y: Math.max(7, Math.min(93, y)),
-      size,
-      rotate: 0,
-      scale: 1,
-      weight: 800,
-      font: "display",
-      ...(opts || {}),
-    };
-  }
-
-  function layoutFlow(words, rng) {
-    const rows = splitRows(words, 3);
-    const units = [];
-    const base = 8 - Math.min(3, Math.max(0, words.length - 4) * 0.4);
-    rows.forEach((row, r) => {
-      const y = rows.length === 1 ? 50 : 26 + (48 * r) / Math.max(1, rows.length - 1);
-      const sizes = row.map((w) => (isFunctionWord(w) ? base * 0.52 : base));
-      const total = sizes.reduce((a, b) => a + b, 0) + row.length * base * 0.1;
-      let cursor = 50 - total / 2;
-      row.forEach((w, i) => {
-        const size = sizes[i];
-        const x = cursor + size / 2;
-        cursor += size + base * 0.1;
-        units.push(unit(w, x, y + (rng() - 0.5) * 2, size, { weight: isFunctionWord(w) ? 500 : 850 }));
-      });
-    });
-    return units;
-  }
-
-  function layoutStack(words, rng) {
-    const rows = splitRows(words, 3);
-    const units = [];
-    rows.forEach((row, r) => {
-      const text = row.join(" ");
-      const y = rows.length === 1 ? 50 : 24 + (52 * r) / Math.max(1, rows.length - 1);
-      const size = Math.max(4.2, 11 - text.length * 0.18);
-      units.push(unit(text, 50 + (rng() - 0.5) * 1.2, y, size, { weight: 900 }));
-    });
-    return units;
-  }
-
-  function layoutHero(words, rng) {
-    if (words.length <= 1) return layoutStack(words, rng);
-    let hero = 0;
-    for (let i = 1; i < words.length; i++) {
-      if (words[i].length > words[hero].length) hero = i;
-    }
-    const units = [];
-    const heroWord = words[hero];
-    units.push(unit(heroWord, 50, 53, Math.max(10, 19 - heroWord.length * 0.5), { weight: 900 }));
-    const before = words.slice(0, hero).join(" ");
-    const after = words.slice(hero + 1).join(" ");
-    if (before) units.push(unit(before, 50 - 6 + (rng() - 0.5) * 2, 24, 4.2, { weight: 500 }));
-    if (after) units.push(unit(after, 50 + 6 + (rng() - 0.5) * 2, 80, 4.2, { weight: 500 }));
-    return units;
-  }
-
-  function spread(n, from, to) {
-    if (n <= 1) return [(from + to) / 2];
-    return Array.from({ length: n }, (_, i) => from + ((to - from) * i) / (n - 1));
-  }
-
-  function rowsFrom(words, count) {
-    const n = Math.max(1, Math.min(count, words.length));
-    const rows = Array.from({ length: n }, () => []);
-    const per = Math.ceil(words.length / n);
-    words.forEach((w, i) => rows[Math.min(n - 1, Math.floor(i / per))].push(w));
-    return rows.filter((r) => r.length);
-  }
-
-  function layoutStair(words, rng) {
-    return spread(words.length, 16, 84).map((x, i) =>
-      unit(words[i], x, 18 + (64 * i) / Math.max(1, words.length - 1), 7.5 - i * 0.15, {
-        rotate: -7,
-        weight: 850,
-      })
-    );
-  }
-
-  function layoutColumn(words, rng) {
-    return spread(words.length, 12, 88).map((y, i) =>
-      unit(words[i], 50 + (rng() - 0.5) * 4, y, 8.4, { weight: 900 })
-    );
-  }
-
-  function layoutSplit(words, rng) {
-    const half = Math.ceil(words.length / 2);
-    const left = words.slice(0, half);
-    const right = words.slice(half);
-    const units = [];
-    const put = (list, x) => {
-      spread(list.length, 18, 82).forEach((y, i) =>
-        units.push(unit(list[i], x + (rng() - 0.5) * 3, y, 7.2, { weight: 850 }))
-      );
-    };
-    put(left, 27);
-    put(right, 73);
-    return units;
-  }
-
-  function layoutGrid(words, rng) {
-    const cols = Math.max(2, Math.ceil(Math.sqrt(words.length)));
-    const rows = Math.ceil(words.length / cols);
-    return words.map((w, i) => {
-      const c = i % cols;
-      const r = Math.floor(i / cols);
-      return unit(w, 16 + (68 * c) / Math.max(1, cols - 1), 18 + (64 * r) / Math.max(1, rows - 1), 7, {
-        weight: 850,
-      });
-    });
-  }
-
-  function layoutDiag(words, rng) {
-    return spread(words.length, 14, 86).map((x, i) =>
-      unit(words[i], x, 78 - (58 * i) / Math.max(1, words.length - 1), 8.6, {
-        rotate: -11,
-        weight: 900,
-      })
-    );
-  }
-
-  function layoutCenter(words, rng) {
-    if (!words.length) return [];
-    let hero = 0;
-    words.forEach((w, i) => {
-      if (w.length > words[hero].length) hero = i;
-    });
-    const units = [unit(words[hero], 50, 50, 16, { weight: 900, rotate: (rng() - 0.5) * 4 })];
-    words.forEach((w, i) => {
-      if (i === hero) return;
-      const a = (i / words.length) * Math.PI * 2;
-      units.push(
-        unit(w, 50 + Math.cos(a) * 34, 50 + Math.sin(a) * 30, 4.6, {
-          weight: 500,
-          rotate: (rng() - 0.5) * 12,
-        })
-      );
-    });
-    return units;
-  }
-
-  function layoutZigzag(words, rng) {
-    return words.map((w, i) =>
-      unit(w, i % 2 ? 70 : 30, 20 + (60 * i) / Math.max(1, words.length - 1), 7.8, {
-        weight: i % 2 ? 900 : 700,
-        rotate: i % 2 ? 4 : -4,
-      })
-    );
-  }
-
-  function layoutCross(words, rng) {
-    const half = Math.ceil(words.length / 2);
-    const units = [];
-    spread(half, 15, 85).forEach((x, i) => units.push(unit(words[i], x, 42, 6.4, { weight: 800 })));
-    spread(words.length - half, 18, 82).forEach((y, i) =>
-      units.push(unit(words[half + i], 50, y, 6.4, { weight: 500, rotate: 90 }))
-    );
-    return units;
-  }
-
-  function layoutFrame(words, rng) {
-    const n = Math.max(4, words.length);
-    const pts = [];
-    for (let i = 0; i < n; i++) {
-      const t = i / n;
-      const side = Math.floor(t * 4);
-      const p = t * 4 - side;
-      if (side === 0) pts.push([8 + 84 * p, 12]);
-      else if (side === 1) pts.push([92, 12 + 76 * p]);
-      else if (side === 2) pts.push([92 - 84 * p, 88]);
-      else pts.push([8, 88 - 76 * p]);
-    }
-    return words.map((w, i) => {
-      const [x, y] = pts[i % pts.length];
-      return unit(w, x, y, 5.6, { weight: 750, rotate: (rng() - 0.5) * 10 });
-    });
-  }
-
-  function layoutTower(words, rng) {
-    return spread(words.length, 14, 86).map((y, i) =>
-      unit(words[i], 50, y, Math.max(4.2, 12.5 - i * 0.5), { weight: 900 })
-    );
-  }
-
-  function layoutChaos(words, rng) {
-    return words.map((w) =>
-      unit(w, 12 + rng() * 76, 14 + rng() * 72, 4.5 + rng() * 10, {
-        rotate: (rng() - 0.5) * 36,
-        weight: rng() > 0.5 ? 900 : 500,
-      })
-    );
-  }
-
-  function layoutArc(words, rng) {
-    return words.map((w, i) => {
-      const a = -Math.PI / 2 + (Math.PI * i) / Math.max(1, words.length - 1);
-      return unit(w, 50 + Math.cos(a) * 38, 58 + Math.sin(a) * 38, 7.6, {
-        weight: 850,
-        rotate: (a * 180) / Math.PI + 90,
-      });
-    });
-  }
-
-  function layoutPyramid(words, rng) {
-    const rows = rowsFrom(words, Math.min(4, Math.ceil(words.length / 2)));
-    const units = [];
-    rows.forEach((row, r) => {
-      const y = 24 + (52 * r) / Math.max(1, rows.length - 1);
-      spread(row.length, 24, 76).forEach((x, i) =>
-        units.push(unit(row[i], x, y, Math.max(4.6, 10 - r), { weight: 900 }))
-      );
-    });
-    return units;
-  }
-
-  function layoutInitial(words, rng) {
-    const units = words.map((w, i) => {
-      const a = (i / Math.max(1, words.length)) * Math.PI * 2;
-      return unit(w, 50 + Math.cos(a) * 36, 50 + Math.sin(a) * 32, 6.2, {
-        weight: 800,
-        rotate: (rng() - 0.5) * 14,
-      });
-    });
-    units.push(unit(words.map((w) => Array.from(w)[0] || "").join(""), 50, 50, 18, { weight: 900 }));
-    return units;
-  }
-
-  function layoutCaps(words, rng) {
-    const rows = rowsFrom(words, Math.min(3, Math.ceil(words.length / 3)));
-    const units = [];
-    rows.forEach((row, r) => {
-      units.push(
-        unit(row.join(" ").toUpperCase(), 50, 26 + (48 * r) / Math.max(1, rows.length - 1), 10, {
-          weight: 900,
-        })
-      );
-    });
-    return units;
-  }
-
-  function layoutClimb(words, rng) {
-    return words.map((w, i) =>
-      unit(w, 16 + (70 * i) / Math.max(1, words.length - 1), 82 - (64 * i) / Math.max(1, words.length - 1), 7.4, {
-        weight: 850,
-        rotate: 7,
-      })
-    );
-  }
-
-  function layoutWave(words, rng) {
-    return words.map((w, i) =>
-      unit(w, 12 + (76 * i) / Math.max(1, words.length - 1), 50 + Math.sin(i * 1.3) * 20, 6.8, {
-        weight: 800,
-        rotate: Math.sin(i * 1.3) * 8,
-      })
-    );
-  }
-
-  function layoutSandwich(words, rng) {
-    const units = [];
-    units.push(unit(words[0], 50, 20, 5.2, { weight: 500 }));
-    const mid = words.slice(1, -1).join(" ") || words[0];
-    units.push(unit(mid, 50, 52, Math.max(7, 15 - mid.length * 0.25), { weight: 900 }));
-    if (words.length > 1) units.push(unit(words[words.length - 1], 50, 82, 5.2, { weight: 500 }));
-    return units;
-  }
-
-  function layoutBillboard(words, rng) {
-    const rows = rowsFrom(words, Math.min(2, Math.ceil(words.length / 3)));
-    return rows.map((row, r) => unit(row.join(" "), 50, rows.length === 1 ? 50 : 32 + r * 34, 11 - r, { weight: 900 }));
-  }
-
-  function layoutSpiral(words, rng) {
-    return words.map((w, i) => {
-      const a = i * 1.15;
-      const r = 8 + (34 * i) / Math.max(1, words.length - 1);
-      return unit(w, 50 + Math.cos(a) * r, 50 + Math.sin(a) * r * 0.72, 6.4, {
-        rotate: (a * 180) / Math.PI,
-        weight: 800,
-      });
-    });
-  }
-
-  function layoutCorner(words, rng) {
-    const corners = [
-      [18, 22],
-      [82, 22],
-      [18, 78],
-      [82, 78],
-    ];
-    return words.map((w, i) => {
-      const [x, y] = corners[i % 4];
-      return unit(w, x + (rng() - 0.5) * 6, y + (rng() - 0.5) * 6, 6.4, { weight: 850 });
-    });
-  }
-
-  function layoutEcho(words, rng) {
-    const hero = words.reduce((best, w, i) => (w.length > words[best].length ? i : best), 0);
-    const units = [unit(words[hero], 50, 50, 16, { weight: 900 })];
-    words.forEach((w, i) => {
-      if (i === hero) return;
-      units.push(
-        unit(w, 50 + (rng() - 0.5) * 50, 50 + (rng() - 0.5) * 46, 5.4, {
-          weight: 500,
-          echo: true,
-        })
-      );
-    });
-    return units;
-  }
-
-  function layoutMirror(words, rng) {
-    return words.map((w, i) =>
-      unit(w, i % 2 ? 72 : 28, 17 + (66 * i) / Math.max(1, words.length - 1), 6.8, {
-        weight: 850,
-        scale: i % 2 ? -1 : 1,
-      })
-    );
-  }
-
-  function layoutQuote(words, rng) {
-    const units = [unit("“", 22, 22, 26, { weight: 900, font: "serif" })];
-    const rows = rowsFrom(words, Math.min(2, Math.ceil(words.length / 3)));
-    rows.forEach((row, r) => {
-      units.push(unit(row.join(" "), 52, 44 + r * 22, 8.5 - r * 0.8, { weight: 700, font: "serif" }));
-    });
-    return units;
-  }
-
-  function layoutTypewriter(words, rng) {
-    return words.map((w, i) =>
-      unit(w, 20 + (i % 3) * 12, 24 + (52 * i) / Math.max(1, words.length - 1), 4.8, {
-        weight: 500,
-        font: "mono",
-        rotate: (rng() - 0.5) * 3,
-      })
-    );
-  }
-
-  function layoutHeadline(words, rng) {
-    const rows = rowsFrom(words, Math.min(3, Math.max(1, Math.ceil(words.length / 4))));
-    return rows.map((row, r) =>
-      unit(row.join(" "), 50, rows.length === 1 ? 50 : 25 + (50 * r) / Math.max(1, rows.length - 1), 12 - r, {
-        weight: 900,
-      })
-    );
-  }
-
-  function layoutPillars(words, rng) {
-    const cols = Math.min(3, Math.max(2, Math.ceil(words.length / 3)));
-    const groups = rowsFrom(words, cols);
-    const units = [];
-    groups.forEach((group, c) => {
-      const x = cols === 1 ? 50 : 24 + (52 * c) / (cols - 1);
-      spread(group.length, 20, 80).forEach((y, i) =>
-        units.push(unit(group[i], x, y, 5.8, { weight: 850 }))
-      );
-    });
-    return units;
-  }
-
-  function layoutBanners(words, rng) {
-    const rows = rowsFrom(words, Math.min(3, Math.ceil(words.length / 3)));
-    return rows.map((row, r) =>
-      unit(row.join(" "), 50, 24 + (52 * r) / Math.max(1, rows.length - 1), 8.4, {
-        weight: 900,
-        scale: 1 + r * 0.02,
-      })
-    );
-  }
-
-  function layoutFan(words, rng) {
-    return words.map((w, i) => {
-      const a = -40 + (80 * i) / Math.max(1, words.length - 1);
-      return unit(w, 50 + Math.sin((a * Math.PI) / 180) * 34, 52 + Math.abs(a) * 0.35, 6.2, {
-        weight: 850,
-        rotate: a,
-      });
-    });
-  }
-
-  function layoutRansom(words, rng) {
-    return words.map((w) =>
-      unit(w, 16 + rng() * 68, 16 + rng() * 66, 5 + rng() * 11, {
-        rotate: (rng() - 0.5) * 22,
-        weight: rng() > 0.45 ? 900 : 400,
-      })
-    );
-  }
-
-  function layoutTilt(words, rng) {
-    return spread(words.length, 15, 85).map((x, i) =>
-      unit(words[i], x, 52 + (x - 50) * -0.25, 6.8, {
-        weight: 850,
-        rotate: -9,
-      })
-    );
-  }
-
-  function layoutBookends(words, rng) {
-    if (words.length === 1) return [unit(words[0], 50, 50, 12, { weight: 900 })];
-    const units = [unit(words[0], 15, 50, 8.5, { weight: 900 })];
-    const middle = words.slice(1, -1).join(" ");
-    if (middle) units.push(unit(middle, 50, 50, 6.2, { weight: 500 }));
-    units.push(unit(words[words.length - 1], 85, 50, 8.5, { weight: 900 }));
-    return units;
-  }
-
-  function layoutDiamond(words, rng) {
-    return words.map((w, i) => {
-      const a = (i / Math.max(1, words.length)) * Math.PI * 2 - Math.PI / 2;
-      const radius = 36;
-      return unit(w, 50 + Math.cos(a) * radius, 50 + Math.sin(a) * (radius * 0.85), 6.2, {
-        weight: 850,
-        rotate: (rng() - 0.5) * 12,
-      });
-    });
-  }
-
-  function layoutRing(words, rng) {
-    return words.map((w, i) => {
-      const a = (i / Math.max(1, words.length)) * Math.PI * 2;
-      return unit(w, 50 + Math.cos(a) * 38, 50 + Math.sin(a) * 34, 5.8, {
-        weight: 800,
-        rotate: (a * 180) / Math.PI,
-      });
-    });
-  }
-
-  function layoutClassic(words, rng) {
-    const rows = rowsFrom(words, Math.min(3, Math.ceil(words.length / 3)));
-    return rows.map((row, r) =>
-      unit(row.join(" "), 50, 28 + (44 * r) / Math.max(1, rows.length - 1), 9.2 - r * 0.7, {
-        weight: 600,
-        font: "serif",
-      })
-    );
-  }
-
-  const LAYOUTS = {
-    flow: layoutFlow,
-    stack: layoutStack,
-    hero: layoutHero,
-    stair: layoutStair,
-    column: layoutColumn,
-    split: layoutSplit,
-    grid: layoutGrid,
-    diag: layoutDiag,
-    center: layoutCenter,
-    zigzag: layoutZigzag,
-    cross: layoutCross,
-    frame: layoutFrame,
-    tower: layoutTower,
-    chaos: layoutChaos,
-    arc: layoutArc,
-    pyramid: layoutPyramid,
-    initial: layoutInitial,
-    caps: layoutCaps,
-    climb: layoutClimb,
-    wave: layoutWave,
-    sandwich: layoutSandwich,
-    billboard: layoutBillboard,
-    spiral: layoutSpiral,
-    corner: layoutCorner,
-    echo: layoutEcho,
-    mirror: layoutMirror,
-    quote: layoutQuote,
-    typewriter: layoutTypewriter,
-    headline: layoutHeadline,
-    pillars: layoutPillars,
-    banners: layoutBanners,
-    fan: layoutFan,
-    ransom: layoutRansom,
-    tilt: layoutTilt,
-    bookends: layoutBookends,
-    diamond: layoutDiamond,
-    ring: layoutRing,
-    classic: layoutClassic,
-  };
-
-  function chooseLayout(lineText, repetition, forced) {
-    if (forced && LAYOUTS[forced]) return forced;
-    const keys = Object.keys(LAYOUTS);
-    const rng = mulberry32(hashSeed(`${lineText}|${repetition || 0}|layout`));
-    return keys[Math.floor(rng() * keys.length)];
-  }
-
-  function composeLine(text, opts) {
-    const words = tokenizeLine(text);
-    if (!words.length) return [];
-    const repetition = (opts && opts.repetition) || 0;
-    const name = chooseLayout(text, repetition, opts && opts.layout);
-    const rng = mulberry32(hashSeed(`${text}|${repetition}|${name}`));
-    return { layout: name, units: LAYOUTS[name](words, rng) };
-  }
-
-  const TRANSITION_GROUPS = {
-    mixed: ["fade", "rise", "wipe", "pop", "slam", "zoom", "drop", "cascade", "wave", "iris"],
-    energetic: ["slam", "drop", "zoom", "spin", "collide", "gravity", "swing"],
-    smooth: ["fade", "rise", "wipe", "stretch", "skew", "rubber", "fly", "orbit"],
-    letters: ["cascade", "wave", "iris", "split"],
-  };
-
-  const TRANSITIONS = {
-    fade: 1,
-    rise: 1,
-    wipe: 1,
-    pop: 1,
-    slam: 1,
-    collide: 1,
-    gravity: 1,
-    drop: 1,
-    zoom: 1,
-    spin: 1,
-    flip: 1,
-    swing: 1,
-    stretch: 1,
-    squash: 1,
-    rubber: 1,
-    skew: 1,
-    fly: 1,
-    orbit: 1,
-    split: 1,
-    iris: 1,
-    cascade: 1,
-    wave: 1,
-  };
-
-  function chooseTransition(lineText, forced) {
-    if (forced && TRANSITIONS[forced]) return forced;
-    if (forced && TRANSITION_GROUPS[forced]) {
-      const list = TRANSITION_GROUPS[forced];
-      const rng = mulberry32(hashSeed(`${lineText}|${forced}`));
-      return list[Math.floor(rng() * list.length)];
-    }
-    const list = TRANSITION_GROUPS.mixed;
-    const rng = mulberry32(hashSeed(`${lineText}|transition`));
-    return list[Math.floor(rng() * list.length)];
-  }
-
-  function detectSections(lines) {
-    // Placeholder for later stages: group lines by silence gaps and repetition.
-    return (lines || []).map(() => "verse");
-  }
-
   const api = {
-    hashSeed,
-    mulberry32,
-    tokenizeLine,
-    isFunctionWord,
-    estimateWordTimes,
+    layouts: Object.keys(COMPS),
+    transitions: THEME_SETS.mixed,
+    transitionGroups: Object.keys(THEME_SETS),
+    composeLine,
+    transitionIn,
+    tokenize,
+    measure: fallbackMeasure,
+    wordTimes,
+    wordTimesForLine,
     activeWordIndex,
     LyricsClock,
-    wordTimesForLine,
-    splitRows,
-    layouts: Object.keys(LAYOUTS),
-    transitions: Object.keys(TRANSITIONS),
-    transitionGroups: Object.keys(TRANSITION_GROUPS),
-    chooseLayout,
-    composeLine,
-    chooseTransition,
-    detectSections,
+    hashStr,
+    seeded,
   };
 
   if (typeof module !== "undefined" && module.exports) module.exports = api;

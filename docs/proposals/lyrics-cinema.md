@@ -1,11 +1,11 @@
 # Proposal: LyricalCinema (kinetic typography app tab)
 
-> Status: **proposal only** — not implemented. Captured 2026-12-12.
+> Status: **implemented (first milestone)** — 2026-12-12. The composition/transition
+> engine is ported from the owner's original Kinetic Lyrics project.
 >
-> Reference studied: Wallpaper Engine item **3837239839 “Kinetic Lyrics” by Il-Kikkinu**
-> (`index.html` 188 KB, `project.json`, preview GIF). It is a proprietary Workshop item with no
-> license or source repository. **Do not copy its code, CSS, text or preview GIF.** This proposal
-> is a clean-room reimplementation of the *behaviour*.
+> Reference: Wallpaper Engine item **3837239839 “Kinetic Lyrics” by Il-Kikkinu**
+> (`index.html` 188 KB, `project.json`, preview GIF). The item is the project owner's own work;
+> this port adapts its layout/transition logic to lost-board. Third-party assets are not copied.
 
 ## 1. Why
 
@@ -237,7 +237,7 @@ app tab slot in **Settings → Grid**:
 
 | Risk | Mitigation |
 |---|---|
-| Copying proprietary code | Clean-room only; keep the wallpaper’s code/snippets out of the repo; behavioural reference only |
+| Copying proprietary code | N/A — the reference is the owner's own work; port deliberately |
 | No audio spectrum from Spotify | Don’t promise beat reactivity in v1; optional Rust WASAPI FFT later |
 | Poll latency/quantisation | `LyricsClock` + head snap + per-track offset; test across devices |
 | Missing word timings | Weighted estimator; hide word mode for plain lyrics |
@@ -251,8 +251,8 @@ app tab slot in **Settings → Grid**:
 
 ## 13. Licensing summary
 
-- Kinetic Lyrics: no license, no repository, Workshop copyright. **Code/CSS/text/preview GIF may
-  not be reused.** Ideas and behaviour may be independently implemented.
+- Kinetic Lyrics is the project owner's own work; porting/adapting its layout and transition
+  logic into lost-board is authorized. Do not copy third-party assets.
 - LRCLIB server is MIT, but lyrics remain publisher copyright; keep the local cache/no
   redistribution model. `lyrics.ovh` stays a plain fallback.
 - Album art is displayed at runtime from Spotify; do not bundle or redistribute it.

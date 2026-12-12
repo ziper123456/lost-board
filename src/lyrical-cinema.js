@@ -121,6 +121,7 @@
           <div class="lc-scrim" aria-hidden="true"></div>
           <div class="lc-glow" aria-hidden="true"></div>
           <div class="lc-stage" role="region" aria-label="Kinetic lyrics"></div>
+          <span class="lc-meas" aria-hidden="true"></span>
           <div class="lc-empty"></div>
           <div class="lc-hud">
             <div class="lc-song">
@@ -149,6 +150,7 @@
 
       const root = container.querySelector(".lc-app");
       const stage = root.querySelector(".lc-stage");
+      const measEl = root.querySelector(".lc-meas");
       const bg = root.querySelector(".lc-bg");
       const glow = root.querySelector(".lc-glow");
       const empty = root.querySelector(".lc-empty");
@@ -181,6 +183,15 @@
       let hiddenNotice = false;
       let lastSpotify = null;
       const clock = new CoreRef.LyricsClock();
+
+      function measureText(text, font) {
+        measEl.className = `lc-meas lc-${font || "f-cond"}`;
+        measEl.textContent = text;
+        const w = measEl.offsetWidth;
+        const h = measEl.offsetHeight;
+        measEl.textContent = "";
+        return { w: Math.max(1, w), h: Math.max(1, h) };
+      }
 
       const die = () => !alive || !root.isConnected;
 
@@ -257,17 +268,27 @@
         if (!line) return;
         const next = lyrics.synced[index + 1];
         const text = line.text || "";
-        const tokens = CoreRef.tokenizeLine(text);
-        const times = CoreRef.wordTimesForLine(line, next).map((t) => t + totalOffset());
         const lineStart = Number(line.t_ms) || 0;
-        const transition =
-          s.transition && s.transition !== "mixed" && CoreRef.transitions.includes(s.transition)
-            ? s.transition
-            : CoreRef.chooseTransition(text, null);
+        const W = stage.clientWidth || window.innerWidth;
+        const H = stage.clientHeight || window.innerHeight;
         const composed = CoreRef.composeLine(text, {
-          layout: s.layout === "auto" ? null : s.layout,
+          W,
+          H,
+          measure: measureText,
+          layout: s.layout === "auto" ? "auto" : s.layout,
+          theme: s.transition,
+          chaos: 0.35,
           repetition: 0,
+          dur: next ? Math.max(0, (Number(next.t_ms) - lineStart) / 1000) : 3,
+          first: index === 0,
+          last: index === lyrics.synced.length - 1,
+          lowPower: s.lowPower,
         });
+        const tokens = composed.words || CoreRef.tokenize(text);
+        const times = CoreRef.wordTimesForLine(line, next, tokens).map((t) => t + totalOffset());
+        const theme = composed.theme || "fade";
+        const lineOut = Math.max(0, (next ? Number(next.t_ms) - lineStart : 3000) / 1000);
+        const fast = lineOut > 0 && lineOut < 2.4 ? Math.max(0.28, lineOut / 2.4) : 1;
 
         const outgoing = lineEl;
         if (outgoing) {
@@ -279,44 +300,71 @@
         units = [];
         wordSpans = [];
 
-        // A unit may contain several words; distribute the token timings in order.
-        let tokenCursor = 0;
+        let unitIndex = 0;
         for (const u of composed.units) {
           const unitEl = document.createElement("div");
-          unitEl.className = `lc-unit lc-t-${transition}`;
-          if (u.echo) unitEl.classList.add("lc-echo");
-          if (u.font === "serif") unitEl.classList.add("lc-font-serif");
-          if (u.font === "mono") unitEl.classList.add("lc-font-mono");
-          unitEl.style.left = `${u.x}%`;
-          unitEl.style.top = `${u.y}%`;
-          unitEl.style.setProperty("--lc-size", `${u.size}vmin`);
-          unitEl.style.setProperty("--lc-rot", `${u.rotate || 0}deg`);
-          unitEl.style.setProperty("--lc-scale", String(u.scale || 1));
-          unitEl.style.fontWeight = String(u.weight || 800);
-          unitEl.style.animationDelay = `${Math.max(0, (times[tokenCursor] || lineStart) - lineStart)}ms`;
-          const parts = CoreRef.tokenizeLine(u.text);
-          parts.forEach((word) => {
-            const span = document.createElement("span");
-            span.className = "lc-w";
-            span.textContent = word;
-            const at = times[tokenCursor] ?? lineStart;
-            span.dataset.at = String(at);
-            span.dataset.wi = String(tokenCursor);
-            unitEl.appendChild(span);
-            unitEl.appendChild(document.createTextNode(" "));
-            wordSpans.push(span);
-            tokenCursor++;
-          });
-          const first = times[tokenCursor - parts.length] ?? lineStart;
-          unitEl.dataset.at = String(first);
-          lineEl.appendChild(unitEl);
-          units.push(unitEl);
-        }
-        const firstAt = times.length ? times[0] : lineStart;
-        lineStartAt = firstAt;
-        stage.appendChild(lineEl);
+          const mods = (u.mods || "").trim().split(/\s+/).filter(Boolean);
+          unitEl.className = ["lc-unit", `lc-${u.font || "f-cond"}`, ...mods.map((m) => `lc-${m}`)].join(" ");
+          unitEl.style.left = `${u.x}px`;
+          unitEl.style.top = `${u.y}px`;
+          unitEl.style.fontSize = `${u.fs}px`;
+          unitEl.style.transitionDuration = `${(0.7 * fast).toFixed(2)}s`;
+          const from = CoreRef.transitionIn(theme, u, unitIndex++, W, H);
+          const pre = from.ex ? "perspective(1600px) " : "";
+          const post = from.ex ? ` ${from.ex}` : "";
+          const final = `${pre}translate(-50%, -50%) rotate(${u.r || 0}deg) scale(1)${from.id ? ` ${from.id}` : ""}`;
+          const start = `${pre}translate(${from.x - u.x}px, ${from.y - u.y}px) translate(-50%, -50%) rotate(${
+            from.r || 0
+          }deg) scale(${from.s})${post}`;
+          unitEl.style.transform = start;
+          unitEl.style.opacity = "0";
+          const at = u.deco ? times[0] ?? lineStart : Math.min(...u.ids.map((i) => times[i] ?? lineStart));
+          const op = u.op == null ? 1 : u.op;
 
+          if (u.deco) {
+            if (mods.includes("mirror")) {
+              const sp = document.createElement("span");
+              sp.className = "lc-mirror-text";
+              sp.textContent = u.text;
+              unitEl.appendChild(sp);
+            } else {
+              unitEl.textContent = u.text;
+            }
+          } else {
+            const letters = theme === "cascade" || theme === "wave";
+            u.ids.forEach((id, j) => {
+              const span = document.createElement("span");
+              span.className = "lc-w";
+              const word = tokens[id] || "";
+              if (letters) {
+                let li = 0;
+                for (const ch of Array.from(word)) {
+                  const l = document.createElement("span");
+                  l.className = "lc-l";
+                  l.textContent = ch;
+                  l.style.setProperty("--i", String(li++ % 14));
+                  span.appendChild(l);
+                }
+              } else {
+                span.textContent = word;
+              }
+              const wAt = times[id] ?? lineStart;
+              span.dataset.at = String(wAt);
+              unitEl.appendChild(span);
+              if (j < u.ids.length - 1) unitEl.appendChild(document.createTextNode(CJKTest(tokens[id]) ? "" : " "));
+              wordSpans.push({ el: span, at: wAt });
+            });
+          }
+          lineEl.appendChild(unitEl);
+          units.push({ el: unitEl, at, final, op, on: false });
+        }
+        lineStartAt = times.length ? times[0] : lineStart;
+        stage.appendChild(lineEl);
         lineIndex = index;
+      }
+
+      function CJKTest(t) {
+        return /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(String(t || ""));
       }
 
       function clearStage() {
@@ -342,15 +390,21 @@
           }
         }
         for (const u of units) {
-          const at = Number(u.dataset.at) || 0;
-          u.classList.toggle("is-in", pos >= at);
+          if (!u.on && pos >= u.at) {
+            u.on = true;
+            u.el.style.transform = u.final;
+            u.el.style.opacity = String(u.op);
+            u.el.classList.add("is-in");
+          }
         }
+        let hot = null;
         for (const w of wordSpans) {
-          const at = s.wordSync ? Number(w.dataset.at) || 0 : lineStartAt;
+          const at = s.wordSync ? w.at : lineStartAt;
           const on = pos >= at;
-          w.classList.toggle("is-on", on);
-          w.classList.toggle("is-past", on && (s.wordSync ? pos >= at + 900 : false));
+          w.el.classList.toggle("is-on", on);
+          if (on) hot = w.el;
         }
+        for (const w of wordSpans) w.el.classList.toggle("is-hot", s.wordSync && w.el === hot);
         if (s.glow && !root.classList.contains("lc-degraded")) {
           glow.style.opacity = String(0.18 + Math.min(0.24, (Number(s.intensity) || 55) / 420));
         }
@@ -446,10 +500,47 @@
         setAccent();
       }
 
+      // Dev-only hook (localhost) so the layout engine can be inspected without
+      // waiting for a real track to reach a specific line.
+      if (location.hostname === "localhost") {
+        window.__lyricalCinemaDebug = {
+          setLyrics(next) {
+            lyrics = next;
+            lineIndex = -2;
+            empty.hidden = true;
+          },
+          setPosition(ms) {
+            clock.reset(Number(ms) || 0, true, performance.now(), clock.durationMs || 300000);
+            lineIndex = -2;
+          },
+          setLayout(name) {
+            s.layout = name;
+            lineIndex = -2;
+          },
+          setTheme(name) {
+            s.transition = name;
+            lineIndex = -2;
+          },
+          freeze(on) {
+            debugFreeze = !!on;
+          },
+          setTrack(next) {
+            track = next;
+            trackKey = window.LyricsUtil.trackKey(next);
+            clock.reset(next.position_ms || 0, true, performance.now(), next.duration_ms || 300000);
+            lineIndex = -2;
+          },
+          state() {
+            return { track, trackKey, lines: lyrics && lyrics.synced ? lyrics.synced.length : 0, units: units.length };
+          },
+        };
+      }
+
       let mediaTimer = 0;
       let mediaSeq = 0;
+      let debugFreeze = false;
       async function pollMedia() {
-        if (die()) return;
+        if (debugFreeze) return;        if (die()) return;
         const seq = ++mediaSeq;
         let info = null;
         try {
@@ -556,6 +647,21 @@
         mediaTimer = 0;
       });
 
+      let resizeT = 0;
+      const onResize = () => {
+        clearTimeout(resizeT);
+        resizeT = setTimeout(() => {
+          if (die()) return;
+          lineIndex = -2;
+          updateFrame(performance.now());
+        }, 220);
+      };
+      window.addEventListener("resize", onResize);
+      ctx.addTimer(container, () => {
+        clearTimeout(resizeT);
+        window.removeEventListener("resize", onResize);
+      });
+
       setAccent();
       root.classList.toggle("lc-glow-on", !!s.glow);
       root.classList.toggle("lc-drift", s.camera === "drift" && !reduced);
@@ -568,6 +674,7 @@
     },
 
     unmount(container, ctx) {
+      if (window.__lyricalCinemaDebug) delete window.__lyricalCinemaDebug;
       // Timers/rAF are registered through addTimer; clearBodyTimers runs on slot
       // switch. This is the belt-and-braces path for a direct unmount call.
       if (ctx?.clearBodyTimers) ctx.clearBodyTimers(container);
