@@ -1717,6 +1717,7 @@ function lyricalCinemaSettings() {
     fpsCap: 30,
     lowPower: false,
     reduceMotion: "auto",
+    debug: false,
     offsetMs: 0,
     sessionId: "",
     autosync: false,
@@ -9286,11 +9287,11 @@ function renderCinemaSettings() {
 
   const PRESETS = {
     custom: {},
-    minimal: { intensity: 30, reactivity: 20, chaos: 10, background: "solid", glow: false, flashes: false, camera: "off" },
-    calm: { intensity: 40, reactivity: 35, chaos: 20, background: "gradient", glow: true, flashes: false, camera: "drift" },
-    balanced: { intensity: 55, reactivity: 60, chaos: 35, background: "art", glow: true, flashes: true, camera: "drift" },
-    hype: { intensity: 75, reactivity: 85, chaos: 55, background: "art", glow: true, flashes: true, camera: "subtle" },
-    chaos: { intensity: 90, reactivity: 100, chaos: 90, background: "anim", glow: true, flashes: true, camera: "follow" },
+    minimal: { transition: "smooth", layout: "flow", chaos: 0, reactivity: 30, carry: true, background: "solid" },
+    calm: { transition: "smooth", layout: "auto", chaos: 10, reactivity: 45, carry: true },
+    balanced: { transition: "mixed", layout: "auto", chaos: 35, reactivity: 60, carry: true },
+    hype: { transition: "energetic", layout: "auto", chaos: 60, reactivity: 100, carry: true },
+    chaos: { transition: "mixed", layout: "auto", chaos: 100, reactivity: 90, carry: true },
   };
   const presetRow = document.createElement("div");
   presetRow.className = "item-row";
@@ -9486,6 +9487,7 @@ function renderCinemaSettings() {
       </select>
     </label>
     <label><input id="lc-lowpower" type="checkbox" class="switch" ${s.lowPower ? "checked" : ""} /> Low power</label>
+    <label><input id="lc-debug" type="checkbox" class="switch" ${s.debug ? "checked" : ""} /> Debug HUD</label>
     <label>Reduced motion
       <select id="lc-reduced">
         <option value="auto" ${s.reduceMotion === "auto" ? "selected" : ""}>Auto</option>
@@ -9541,6 +9543,7 @@ function renderCinemaSettings() {
   bind("#lc-clock", "idleClock", "checked");
   bind("#lc-clock24", "clock24", "checked");
   bind("#lc-lowpower", "lowPower", "checked");
+  bind("#lc-debug", "debug", "checked");
   bind("#lc-accent", "accent");
   bind("#lc-offset", "offsetMs", "number");
   bind("#lc-autosync", "autosync", "checked");

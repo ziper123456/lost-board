@@ -45,6 +45,7 @@
     fpsCap: 30,
     lowPower: false,
     reduceMotion: "auto",
+    debug: false,
     offsetMs: 0,
     sessionId: "",
     autosync: false,
@@ -130,12 +131,14 @@
       container.innerHTML = `
         <div class="lc-app${reduced ? " lc-reduced" : ""}${s.lowPower ? " lc-lowpower" : ""}">
           <div class="lc-bg" aria-hidden="true"></div>
+          <div class="lc-blobs" aria-hidden="true"></div>
           <div class="lc-scrim" aria-hidden="true"></div>
           <div class="lc-glow" aria-hidden="true"></div>
           <div class="lc-stage" role="region" aria-label="Kinetic lyrics"><div class="lc-camera"></div></div>
           <div class="lc-idle-clock" hidden></div>
           <span class="lc-meas" aria-hidden="true"></span>
           <div class="lc-empty"></div>
+          <div class="lc-debug" hidden></div>
           <div class="lc-hud">
             <div class="lc-song">
               <div class="lc-cover" aria-hidden="true"></div>
@@ -169,7 +172,9 @@
       // Immersive app tab: hide the shell app bar, like the Spotify app.
       ctx.setImmersive?.(true);
       const bg = root.querySelector(".lc-bg");
+      const blobsEl = root.querySelector(".lc-blobs");
       const glow = root.querySelector(".lc-glow");
+      const debugEl = root.querySelector(".lc-debug");
       const empty = root.querySelector(".lc-empty");
       const hud = root.querySelector(".lc-hud");
       const cover = root.querySelector(".lc-cover");
@@ -273,6 +278,12 @@
       let lastArt = "";
       let frameAvg = 16;
       let lastFrame = 0;
+      let lastDebugAt = 0;
+      let lastSpectrumAt = 0;
+      let healthTimer = 0;
+      let healthHeals = 0;
+      let lastLyricsRetry = 0;
+      let degradedTicks = 0;
       let hiddenNotice = false;
       let lastSpotify = null;
       const clock = new CoreRef.LyricsClock();
@@ -468,6 +479,7 @@
         root.style.setProperty("--lc-accent", safe);
         root.style.setProperty("--lc-accent-2", (track && track.secondary) || safe);
         root.style.setProperty("--lc-dim", String((Number(s.dim) || 55) / 100));
+        if (s.background === "anim") renderBlobs("anim");
       }
 
       // Section palette and cuts, matching the original scene data.
@@ -525,6 +537,70 @@
         } catch {}
       }
 
+      function renderBlobs(mode) {
+        if (!blobsEl) return;
+        if (mode !== "anim" || s.lowPower || reduced) {
+          blobsEl.classList.remove("lc-on");
+          for (const c of blobsEl.children) {
+            try {
+              c.getAnimations().forEach((a) => a.cancel());
+              c.style.transform = "";
+            } catch {}
+          }
+          return;
+        }
+        blobsEl.classList.add("lc-on");
+        const cs = getComputedStyle(root);
+        const accent = cs.getPropertyValue("--lc-accent").trim() || s.accent || "#ff9a62";
+        const second = cs.getPropertyValue("--lc-accent-2").trim() || accent;
+        const cols = [accent, second, accent, second];
+        const key = cols.join("|");
+        const same = blobsEl.dataset.k === key && blobsEl.children.length === 4;
+        if (!same) {
+          blobsEl.dataset.k = key;
+          if (blobsEl.children.length !== 4) {
+            blobsEl.innerHTML = "";
+            for (let i = 0; i < 4; i++) {
+              const c = document.createElement("canvas");
+              c.width = 128;
+              c.height = 128;
+              blobsEl.appendChild(c);
+            }
+          }
+          [...blobsEl.children].forEach((c, i) => {
+            try {
+              c.getAnimations().forEach((a) => a.cancel());
+            } catch {}
+            const x = c.getContext("2d");
+            if (!x) return;
+            x.clearRect(0, 0, 128, 128);
+            const rgb = window.Colors && /^#[0-9a-f]{6}$/i.test(cols[i])
+              ? window.Colors.hexToRgb(cols[i])
+              : { r: 255, g: 154, b: 98 };
+            const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+            g.addColorStop(0, `rgb(${rgb.r},${rgb.g},${rgb.b})`);
+            g.addColorStop(0.55, `rgba(${rgb.r},${rgb.g},${rgb.b},0.35)`);
+            g.addColorStop(1, "rgba(0,0,0,0)");
+            x.fillStyle = g;
+            x.fillRect(0, 0, 128, 128);
+            const r = () => Math.random() * 2 - 1;
+            const p = [0, 1, 2].map(
+              () =>
+                `translate(${(r() * 38).toFixed(1)}vmax,${(r() * 26).toFixed(1)}vmax) scale(${(
+                  0.75 +
+                  Math.random() * 0.6
+                ).toFixed(2)})`
+            );
+            try {
+              c.animate(
+                [{ transform: p[0] }, { transform: p[1] }, { transform: p[2] }, { transform: p[0] }],
+                { duration: 38000 + i * 9000, iterations: Infinity, easing: "ease-in-out", delay: -i * 7000 }
+              );
+            } catch {}
+          });
+        }
+      }
+
       function setBackground() {
         if (!track) return;
         bg.classList.remove("lc-bg-anim", "lc-bg-drift");
@@ -532,6 +608,7 @@
         const accent = (s.autoAccent && track.accent) || s.accent;
         const second = track.secondary || accent;
         const mode = s.background || "art";
+        renderBlobs(mode);
         if (mode === "solid") {
           bg.style.backgroundImage = "none";
           bg.style.background = s.bgColor || "#050507";
@@ -598,6 +675,66 @@
         nowEl.textContent = fmtTime(now);
         progress.style.width = `${track.duration_ms ? Math.min(100, (now / track.duration_ms) * 100) : 0}%`;
       }
+
+      function renderDebugHud(now) {
+        if (!debugEl) return;
+        debugEl.hidden = !s.debug;
+        if (!s.debug) return;
+        if (now - lastDebugAt < 220) return;
+        lastDebugAt = now;
+        const lines = lyrics && lyrics.synced ? lyrics.synced.length : 0;
+        const cur = lyrics && lyrics.synced && lineIndex >= 0 ? lyrics.synced[lineIndex] : null;
+        debugEl.textContent = [
+          `pos ${(clock.position(now) / 1000).toFixed(2)}s  line ${lineIndex + 1}/${lines}  ${cur && cur.text ? "text" : "—"}`,
+          `build ${buildCount}  apply ${applyCount}  fps ${frameAvg > 0 ? Math.round(1000 / frameAvg) : 0}  ${
+            root.classList.contains("lc-degraded") ? "DEGRADED" : "ok"
+          }`,
+          `audio ${audio.low.toFixed(2)}/${audio.mid.toFixed(2)}/${audio.high.toFixed(2)}  mood ${mood.intensity.toFixed(
+            2
+          )}/${mood.dark.toFixed(2)} ${mood.src || "local"}`,
+          `autosync ${s.autosync ? `${autoOffsetSec >= 0 ? "+" : ""}${autoOffsetSec.toFixed(2)}s` : "off"}  onsets ${
+            syncOnsets.length
+          }  heals ${healthHeals}`,
+          `cam ${lineCamMode}/${camShot}  canvas ${canvasLive.length}  stream ${streamLive.length}`,
+        ].join("\n");
+      }
+
+      function healthTick() {
+        if (die()) return;
+        const now = performance.now();
+        if (track && track.playing) {
+          if (lyrics && lyrics.synced && lyrics.synced.length) {
+            if (lineIndex >= 0) {
+              const L = lyrics.synced[lineIndex];
+              if (L && L.text && (!lineEl || !lineEl.isConnected || (!units.length && !streamLive.length))) {
+                healthHeals++;
+                buildLine(lineIndex);
+              }
+            }
+            if (s.reactivity > 0 && now - lastSpectrumAt > 3500) {
+              healthHeals++;
+              lastSpectrumAt = now;
+              void ctx.native.cinemaAudioStart?.().catch(() => {});
+            }
+          } else if (!empty.hidden && now - lastLyricsRetry > 60000) {
+            lastLyricsRetry = now;
+            healthHeals++;
+            void loadLyrics(track);
+          }
+        }
+        if (root.classList.contains("lc-degraded")) {
+          if (frameAvg < 28) {
+            degradedTicks++;
+            if (degradedTicks >= 3) {
+              root.classList.remove("lc-degraded");
+              degradedEl.hidden = true;
+              degradedTicks = 0;
+              healthHeals++;
+            }
+          } else degradedTicks = 0;
+        } else degradedTicks = 0;
+      }
+
 
       function fallOut(el, stagger, W, H) {
         const nodes = [...el.querySelectorAll(".lc-unit")];
@@ -1929,6 +2066,7 @@
         }
         updateAudioVisuals(now);
         renderHud();
+        renderDebugHud(now);
       }
 
       function loop(now) {
@@ -2150,6 +2288,18 @@
             s.autosync = !!on;
             resetAutoSync();
           },
+          setBackground(mode) {
+            s.background = String(mode || "art");
+            setBackground();
+          },
+          debugState() {
+            return {
+              debug: !!s.debug,
+              blobs: blobsEl ? { on: blobsEl.classList.contains("lc-on"), count: blobsEl.children.length } : null,
+              healthHeals,
+              degraded: root.classList.contains("lc-degraded"),
+            };
+          },
           feedSpectrum(bands) {
             onSpectrum({ bands, rms: 0.2 });
           },
@@ -2294,6 +2444,7 @@
 
       function onSpectrum(payload) {
         if (!payload) return;
+        lastSpectrumAt = performance.now();
         const raw = Array.isArray(payload.bands) ? payload.bands : [];
         const a = new Array(64).fill(0);
         if (raw.length) {
@@ -2560,6 +2711,17 @@
       root.style.setProperty("--lc-hud-lift", String(Number(s.hudLift) || 0));
       root.style.setProperty("--lc-clock-size", String((Number(s.clockSize) || 100) / 100));
       startAudio();
+      const onDebugKey = (e) => {
+        if (e.ctrlKey && e.shiftKey && String(e.key).toLowerCase() === "d") {
+          e.preventDefault();
+          s.debug = !s.debug;
+          renderDebugHud(performance.now());
+        }
+      };
+      window.addEventListener("keydown", onDebugKey);
+      ctx.addTimer(container, () => window.removeEventListener("keydown", onDebugKey));
+      healthTimer = setInterval(healthTick, 1000);
+      ctx.addTimer(container, () => clearInterval(healthTimer));
       if (s.clock24 !== undefined) clockEl.textContent = clockText(s.clock24);
       mediaTimer = setInterval(pollMedia, 500);
       ctx.addTimer(container, () => clearInterval(mediaTimer));

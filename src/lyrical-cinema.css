@@ -39,6 +39,42 @@
 
 .lc-invert .lc-bg { filter: invert(0.9) hue-rotate(180deg) blur(52px) saturate(1.1); }
 
+.lc-blobs {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0.55;
+  mix-blend-mode: screen;
+  display: none;
+}
+
+.lc-blobs.lc-on { display: block; }
+
+.lc-blobs canvas {
+  position: absolute;
+  width: 75vmax;
+  height: 75vmax;
+  left: calc(50% - 37.5vmax);
+  top: calc(50% - 37.5vmax);
+  will-change: transform;
+}
+
+.lc-debug {
+  position: absolute;
+  right: 12px;
+  bottom: 52px;
+  z-index: 30;
+  max-width: 46vw;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #d9f3ff;
+  font: 11px/1.45 "Cascadia Mono", Consolas, monospace;
+  white-space: pre-wrap;
+  pointer-events: none;
+}
+
 @keyframes lc-bg-float {
   from { transform: scale(1.05) translate(-1.5%, 1%); }
   to { transform: scale(1.12) translate(1.5%, -1%); }
