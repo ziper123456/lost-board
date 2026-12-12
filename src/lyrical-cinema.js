@@ -192,6 +192,7 @@
       let lastHot = null;
       let currentSec = null;
       let lastLayout = "";
+      let lastPos = 0;
       const audio = { low: 0, mid: 0, high: 0, rms: 0, avg: 0, lastKick: 0 };
       let unlistenSpectrum = null;
       let animation = 0;
@@ -681,13 +682,15 @@
       function updateFrame(now) {
         if (die()) return;
         const pos = clock.position(now);
+        const jumped = Math.abs(pos - lastPos) > 1200;
+        lastPos = pos;
         if (lyrics && lyrics.synced && lyrics.synced.length) {
           const idx = window.LyricsUtil
             ? window.LyricsUtil.activeIndex(lyrics.synced, pos)
             : -1;
           if (idx !== lineIndex) {
-            if (idx >= 0) buildLine(idx);
-            else clearStage();
+            if (idx >= 0 && (idx > lineIndex || jumped || lineIndex < 0)) buildLine(idx);
+            else if (idx < 0 && (jumped || lineIndex < 0)) clearStage();
           }
         }
         for (const u of units) {
@@ -814,6 +817,7 @@
           trackKey = key;
           track = next;
           lastLayout = "";
+          lastPos = 0;
           setAccent();
           setBackground();
           refreshOffsetUI();
