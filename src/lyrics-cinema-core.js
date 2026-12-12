@@ -550,11 +550,47 @@ function compRing(words){
     initial: (n) => n >= 2 && n <= 12,
   };
 
+  // Scene pools from the original choreography. Regions/camera are handled by
+  // the host; layouts/themes drive the line.
+  const SCENES = {
+    verse: {
+      layouts: ["flow", "stair", "split", "column", "grid", "caps", "initial", "climb", "sandwich", "typewriter", "quote", "corner", "tilt"],
+      themes: ["fade", "rise", "wipe", "slam", "skew", "fly"],
+      chaos: 0.6,
+    },
+    pre: {
+      layouts: ["center", "stack", "zigzag", "flow", "arc", "pyramid", "climb", "wave", "echo", "fan", "diamond"],
+      themes: ["zoom", "stretch", "pop", "iris"],
+      chaos: 0.8,
+    },
+    chorus: {
+      layouts: ["hero", "stack", "diag", "cross", "frame", "tower", "flow", "arc", "pyramid", "billboard", "wave", "headline", "banners", "ransom", "bookends"],
+      themes: ["collide", "slam", "gravity", "zoom", "flip", "split"],
+      chaos: 1.2,
+    },
+    bridge: {
+      layouts: ["center", "hero", "flow", "column", "arc", "initial", "billboard", "mirror", "quote", "ring", "spiral"],
+      themes: ["fade", "iris", "wave", "cascade", "orbit"],
+      chaos: 0.2,
+    },
+  };
+
   function layoutFor(words, ctx, forced, prevLayout) {
     const n = words.length;
     const fits = (L) => (FITS[L] ? FITS[L](n) : true);
     if (forced && forced !== "auto" && forced !== "classic" && COMPS[forced]) {
       return fits(forced) ? forced : "flow";
+    }
+    const scn = ctx.sec && SCENES[ctx.sec.type];
+    if (scn && !(ctx.dur && ctx.dur < 1.5) && n > 2) {
+      const pool = scn.layouts.filter(fits);
+      if (pool.length) {
+        const h0 = hashStr((ctx.text || words.join(" ")).toLowerCase());
+        const j = ctx.chorus ? h0 + (ctx.rep || 0) * 3 : (ctx.sec.i || 0) + (ctx.sec.num || 1) * 2 + (ctx.rep || 0);
+        let L = pool[j % pool.length];
+        if (L === prevLayout && pool.length > 1) L = pool[(j + 1) % pool.length];
+        return L;
+      }
     }
     const h = hashStr(words.join(" ").toLowerCase());
     const chaosEff = Math.max(0, Math.min(1, Number(ctx.chaos) || 0));
@@ -683,17 +719,193 @@ function compRing(words){
     letters: ["cascade", "wave"],
   };
 
-  function pickTransition(text, theme, rep, lastTheme, low) {
+  function pickTransition(text, theme, rep, lastTheme, low, sec) {
     if (low) return pick(["fade", "rise", "wipe"]);
     if (THEME_SETS[theme] && !["mixed", "energetic", "smooth", "letters"].includes(theme)) return theme;
     const name = THEME_SETS[theme] ? theme : "mixed";
     let set = THEME_SETS[name];
+    if (name === "mixed" && sec && SCENES[sec.type]) set = SCENES[sec.type].themes;
     if (name === "mixed" && lastTheme && set.includes(lastTheme)) {
       const filtered = set.filter((t) => t !== lastTheme);
       if (filtered.length) set = filtered;
     }
-    const j = hashStr((text || "").toLowerCase()) + (rep || 0) * 5;
+    const j = hashStr((text || "").toLowerCase()) + ((sec && sec.type === "chorus" ? rep : 0) || 0) * 5;
     return set[j % set.length];
+  }
+
+  const WORD_FX = [
+    [/^(fall|falls|falling|fell|drop|drops|dropping|down|sink|sinking|crash|crashing|gravity)$/, "fall"],
+    [/^(rise|rising|rose|up|high|higher|fly|flying|float|floating|sky|heaven|lift|soar)$/, "rise"],
+    [/^(spin|spinning|turn|turning|around|twist|round|roll|rolling|circle|world)$/, "spin"],
+    [/^(shake|shaking|tremble|shiver|scared|nervous|rage|angry|fire|burn|burning|crazy|insane)$/, "shake"],
+    [/^(explode|exploding|boom|bang|blow|blowing|burst|blast|bomb|kaboom|pop)$/, "boom"],
+    [/^(whisper|whispers|quiet|small|little|soft|softly|shh|tiny|silent|silence)$/, "small"],
+    [/^(loud|louder|big|bigger|huge|scream|screaming|shout|giant|massive|everything|forever)$/, "big"],
+    [/^(fade|fading|gone|disappear|vanish|away|lost|goodbye|ghost|empty)$/, "fade"],
+    [/^(stretch|long|longer|slow|slowly|wait|waiting)$/, "stretch"],
+    [/^(heart|love|loving|beat|beating|pulse|alive)$/, "pulse"],
+  ];
+
+  function wordFxKind(word) {
+    const w = String(word || "").toLowerCase().replace(/[^\p{L}']/gu, "");
+    for (const [re, kind] of WORD_FX) if (re.test(w)) return kind;
+    return null;
+  }
+
+  function markSections(lines) {
+    const blocks = [];
+    let cur = null;
+    lines.forEach((L, i) => {
+      if (!L.text) {
+        cur = null;
+        return;
+      }
+      const prev = lines[i - 1];
+      if (!cur || !prev || !prev.text || L.t_ms - prev.t_ms > 3600) {
+        cur = { lines: [], start: L.t_ms };
+        blocks.push(cur);
+      }
+      cur.lines.push(L);
+      cur.end = L.t_ms;
+    });
+    blocks.forEach((b) => {
+      const c = b.lines.filter((l) => l.chorus).length;
+      b.type = c / b.lines.length >= 0.5 ? "chorus" : "verse";
+    });
+    blocks.forEach((b, i) => {
+      const n = blocks[i + 1];
+      if (b.type === "chorus" && n && n.type === "chorus" && n.start - b.end < 7000 && b.lines.length <= 4) b.type = "pre";
+    });
+    blocks.forEach((b, i) => {
+      const n = blocks[i + 1];
+      if (b.type === "verse" && n && n.type === "chorus" && b.lines.length <= 3 && i > 0) b.type = "pre";
+    });
+    let seen = 0;
+    const T = lines.length ? lines[lines.length - 1].t_ms : 1;
+    blocks.forEach((b) => {
+      if (b.type === "chorus") seen++;
+      b.after = seen;
+    });
+    for (let i = blocks.length - 1; i >= 0; i--) {
+      const b = blocks[i];
+      if (b.type !== "chorus" && b.after >= 2 && b.start > T * 0.5) {
+        b.type = "bridge";
+        break;
+      }
+    }
+    const num = {};
+    blocks.forEach((b) => {
+      num[b.type] = (num[b.type] || 0) + 1;
+      b.num = num[b.type];
+      b.lines.forEach((L, k) => {
+        L.sec = { type: b.type, num: b.num, i: k, n: b.lines.length, start: b.start, end: b.end };
+      });
+    });
+  }
+
+  function prepLines(lines, durationMs) {
+    const src = [];
+    for (const L0 of lines || []) {
+      const pv = src[src.length - 1];
+      if (pv && L0.text && pv.text && !pv.inst && L0.t_ms - pv.t_ms < 350) {
+        pv.text = pv.text + " " + L0.text;
+        pv.words = pv.words && L0.words && pv.words.length === tokenize(pv.text).length - tokenize(L0.text).length
+          ? pv.words.concat(L0.words)
+          : null;
+        continue;
+      }
+      src.push({ ...L0 });
+    }
+    const out = [];
+    for (let idx = 0; idx < src.length; idx++) {
+      const L0 = src[idx];
+      const L = { ...L0 };
+      if (L.text) {
+        const ad = [...L.text.matchAll(/\(([^)]+)\)/g)].map((m) => m[1].trim()).filter(Boolean);
+        if (ad.length) {
+          const rest = L.text.replace(/\s*\([^)]*\)\s*/g, " ").trim();
+          if (rest) {
+            L.text = rest;
+            L.adlib = ad.join(" · ");
+            L.words = null;
+          } else {
+            L.text = ad.join(" ");
+            L.adlibOnly = true;
+          }
+        }
+        const w = tokenize(L.text);
+        if (w.length > 14) {
+          const h = Math.ceil(w.length / 2);
+          const n = src[idx + 1];
+          const end = n ? n.t_ms : L.t_ms + 6000;
+          const tMid = L.words && L.words.length === w.length
+            ? Number(L.words[h].t_ms) || L.t_ms
+            : L.t_ms + ((end - L.t_ms) * w.slice(0, h).join(" ").length) / Math.max(1, w.join(" ").length);
+          out.push({
+            ...L,
+            text: w.slice(0, h).join(CJK.test(L.text) ? "" : " "),
+            words: L.words && L.words.length === w.length ? L.words.slice(0, h) : null,
+          });
+          out.push({
+            ...L,
+            t_ms: tMid,
+            text: w.slice(h).join(CJK.test(L.text) ? "" : " "),
+            words: L.words && L.words.length === w.length ? L.words.slice(h) : null,
+            adlib: null,
+          });
+          continue;
+        }
+      }
+      out.push(L);
+    }
+    const key = (t) => String(t || "").toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").trim();
+    const cnt = {};
+    for (const L of out) if (L.text) cnt[key(L.text)] = (cnt[key(L.text)] || 0) + 1;
+    for (const L of out) L.chorus = !!(L.text && cnt[key(L.text)] > 1 && tokenize(L.text).length >= 2);
+    const seen = {};
+    for (const L of out) {
+      if (L.text) {
+        const k = key(L.text);
+        L.rep = seen[k] || 0;
+        seen[k] = L.rep + 1;
+      }
+    }
+    markSections(out);
+    const fin = [];
+    out.forEach((L, i) => {
+      fin.push(L);
+      const n = out[i + 1];
+      if (L.text && n && n.t_ms - L.t_ms > 9000) {
+        const said = Math.min(6, tokenize(L.text).length * 0.45 + 2.5);
+        fin.push({ t_ms: L.t_ms + said * 1000, text: "", inst: true });
+      }
+    });
+    return fin.filter((L) => !durationMs || L.t_ms < durationMs + 15000);
+  }
+
+  function composeLine(text, opts) {
+    const o = opts || {};
+    const words = tokenize(text);
+    if (!words.length) return { layout: "", units: [], words: [] };
+    W = Number(o.W) || 1920;
+    H = Number(o.H) || 1080;
+    measureImpl = o.measure || null;
+    const base = {
+      layout: o.layout || "auto",
+      chaos: o.chaos == null ? 0.35 : o.chaos,
+      dur: o.dur || 0,
+      first: !!o.first,
+      last: !!o.last,
+      chorus: !!o.chorus,
+      rep: o.repetition || 0,
+      k: o.k || 0,
+      sec: o.sec || null,
+      text: text,
+    };
+    const composed = composeOne(words, base, o.prevLayout);
+    composed.units = declutter(composed.units, words);
+    const theme = pickTransition(text, o.theme || "mixed", base.rep, o.lastTheme, o.lowPower, o.sec);
+    return { layout: composed.layout, units: composed.units, theme, words };
   }
 
   function transitionIn(theme, u, i, w, h) {
@@ -758,29 +970,6 @@ function compRing(words){
       default:
         return { x: u.x, y: u.y, r: u.r || 0, s: 1 };
     }
-  }
-
-  function composeLine(text, opts) {
-    const o = opts || {};
-    const words = tokenize(text);
-    if (!words.length) return { layout: "", units: [], words: [] };
-    W = Number(o.W) || 1920;
-    H = Number(o.H) || 1080;
-    measureImpl = o.measure || null;
-    const base = {
-      layout: o.layout || "auto",
-      chaos: o.chaos == null ? 0.35 : o.chaos,
-      dur: o.dur || 0,
-      first: !!o.first,
-      last: !!o.last,
-      chorus: !!o.chorus,
-      rep: o.repetition || 0,
-      k: o.k || 0,
-    };
-    const composed = composeOne(words, base, o.prevLayout);
-    composed.units = declutter(composed.units, words);
-    const theme = pickTransition(text, o.theme || "mixed", base.rep, o.lastTheme, o.lowPower);
-    return { layout: composed.layout, units: composed.units, theme, words };
   }
 
   function wordTimes(words, t0, t1) {
@@ -867,6 +1056,9 @@ function compRing(words){
     transitions: THEME_SETS.mixed,
     transitionGroups: Object.keys(THEME_SETS),
     composeLine,
+    prepLines,
+    wordFxKind,
+    sceneLayouts: SCENES,
     transitionIn,
     tokenize,
     measure: fallbackMeasure,

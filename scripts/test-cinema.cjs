@@ -53,6 +53,25 @@ for (const name of Core.layouts) {
 assert.strictEqual(Core.transitions.length, 22);
 assert.ok(Core.transitions.includes("iris"));
 
+// prep: adlibs, chorus repetition, section labels, long-line split
+const raw = [
+  { t_ms: 1000, text: "Hello (oh)" },
+  { t_ms: 1500, text: "world" },
+  { t_ms: 6000, text: "We are the champions" },
+  { t_ms: 9000, text: "We are the champions" },
+  { t_ms: 12000, text: "We are the champions my friend and we will keep on fighting till the end" },
+];
+const prepped = Core.prepLines(raw, 60000);
+assert.ok(prepped.some((l) => l.adlib === "oh" || l.adlibOnly));
+assert.ok(prepped.some((l) => l.chorus));
+assert.ok(prepped.some((l) => l.sec && l.sec.type));
+assert.ok(prepped.length >= raw.length);
+
+// semantic word FX
+assert.strictEqual(Core.wordFxKind("burning"), "shake");
+assert.strictEqual(Core.wordFxKind("falling"), "fall");
+assert.strictEqual(Core.wordFxKind("ordinary"), null);
+
 // transitions return entrance geometry
 const heroUnit = forced.units[0];
 const ent = Core.transitionIn("zoom", heroUnit, 0, 1600, 900);

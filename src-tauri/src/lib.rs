@@ -16,6 +16,7 @@ use base64::Engine;
 mod captions;
 mod captions_translate;
 mod media;
+mod spectrum;
 use captions::{
     caption_clear, caption_devices, caption_download_model, caption_models, caption_open_folder,
     caption_poll, caption_remove_model, caption_save, caption_set_device, caption_start,
@@ -4092,6 +4093,9 @@ pub fn run() {
             get_system_stats,
             media::media_now_playing,
             media::media_sessions,
+            media::media_cover_lookup,
+            spectrum::cinema_audio_start,
+            spectrum::cinema_audio_stop,
         ])
         .build(tauri::generate_context!())
         .expect("error while building lost-board");

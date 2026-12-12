@@ -17,15 +17,25 @@
   const DEFAULTS = {
     layout: "auto",
     transition: "mixed",
+    preset: "custom",
     intensity: 55,
+    reactivity: 60,
+    chaos: 35,
+    mood: true,
     wordSync: true,
     carry: true,
-    camera: "drift",
+    camera: "auto",
     background: "art",
+    bgColor: "#050507",
+    invert: false,
     glow: true,
+    flashes: true,
     autoAccent: true,
     accent: "#ff9a62",
     dim: 55,
+    infoSize: 100,
+    hudLift: 0,
+    clockSize: 100,
     showInfo: true,
     idleClock: true,
     clock24: true,
@@ -47,7 +57,7 @@
     for (const [k, v] of Object.entries(DEFAULTS)) {
       if (s[k] === undefined) s[k] = v;
     }
-    if (!["off", "drift"].includes(s.camera)) s.camera = "drift";
+    if (!["off", "auto", "drift", "subtle", "follow", "vertical", "stream"].includes(s.camera)) s.camera = "auto";
     return s;
   }
 
@@ -173,9 +183,13 @@
       let lyricsToken = 0;
       let lineIndex = -2;
       let lineEl = null;
+      let lineTheme = "fade";
       let lineStartAt = 0;
       let units = [];
       let wordSpans = [];
+      let lastHot = null;
+      const audio = { low: 0, mid: 0, high: 0, rms: 0, avg: 0, lastKick: 0 };
+      let unlistenSpectrum = null;
       let animation = 0;
       let lastArt = "";
       let frameAvg = 16;
@@ -211,29 +225,52 @@
       }
 
       function setAccent() {
-        const accent = s.autoAccent && track && track.accent ? track.accent : s.accent;
-        root.style.setProperty("--lc-accent", accent);
-        const second = (track && track.secondary) || accent;
-        root.style.setProperty("--lc-accent-2", second);
+        const raw = (s.autoAccent && track && track.accent) || s.accent;
+        const safe = window.Colors ? window.Colors.clampLightness(raw, 0.55, 0.82) : raw;
+        root.style.setProperty("--lc-accent", safe);
+        root.style.setProperty("--lc-accent-2", (track && track.secondary) || safe);
         root.style.setProperty("--lc-dim", String((Number(s.dim) || 55) / 100));
       }
 
       function setBackground() {
         if (!track) return;
-        if (s.background === "solid") {
+        bg.classList.remove("lc-bg-anim", "lc-bg-drift");
+        root.classList.toggle("lc-invert", !!s.invert);
+        const accent = (s.autoAccent && track.accent) || s.accent;
+        const second = track.secondary || accent;
+        const mode = s.background || "art";
+        if (mode === "solid") {
           bg.style.backgroundImage = "none";
-          bg.style.background = `linear-gradient(160deg, ${track.accent || s.accent}, #050507)`;
+          bg.style.background = s.bgColor || "#050507";
+          return;
+        }
+        if (mode === "color") {
+          bg.style.backgroundImage = "none";
+          bg.style.background = `linear-gradient(160deg, ${accent}55, ${s.bgColor || "#050507"} 72%)`;
+          return;
+        }
+        if (mode === "gradient") {
+          bg.style.backgroundImage = "none";
+          bg.style.background = `radial-gradient(90% 90% at 50% 12%, ${accent}66, ${second}22 45%, ${s.bgColor || "#050507"} 78%)`;
+          return;
+        }
+        if (mode === "anim") {
+          bg.style.backgroundImage = "none";
+          bg.style.background = `radial-gradient(60% 70% at 25% 30%, ${accent}55, transparent 70%), radial-gradient(55% 65% at 78% 70%, ${second}44, transparent 72%), ${s.bgColor || "#050507"}`;
+          bg.classList.add("lc-bg-anim");
           return;
         }
         if (track.art) {
-          if (track.art !== lastArt) {
+          if (track.art !== lastArt || !bg.style.backgroundImage.startsWith("url(")) {
             lastArt = track.art;
             bg.style.backgroundImage = `url("${track.art.replace(/"/g, '\\"')}")`;
             cover.style.backgroundImage = bg.style.backgroundImage;
           }
+          if (mode === "drift") bg.classList.add("lc-bg-drift");
         } else {
+          lastArt = "";
           bg.style.backgroundImage = "none";
-          bg.style.background = `radial-gradient(80% 80% at 50% 20%, ${track.accent || s.accent}44, #050507 70%)`;
+          bg.style.background = `radial-gradient(80% 80% at 50% 20%, ${accent}44, ${s.bgColor || "#050507"} 70%)`;
         }
       }
 
@@ -262,6 +299,140 @@
         progress.style.width = `${track.duration_ms ? Math.min(100, (now / track.duration_ms) * 100) : 0}%`;
       }
 
+      function exitLine(el, theme, W, H, fast) {
+        if (!el) return;
+        const nodes = [...el.querySelectorAll(".lc-unit")];
+        const dur = Math.round(560 * (fast || 1));
+        nodes.forEach((node, i) => {
+          const left = parseFloat(node.style.left) || 0;
+          const top = parseFloat(node.style.top) || 0;
+          let out = "translateY(-3vh)";
+          switch (theme) {
+            case "slam":
+              out = `translateX(${(left < W / 2 ? -1 : 1) * W * 0.6}px) skewX(${left % 2 ? -20 : 20}deg)`;
+              break;
+            case "drop":
+            case "gravity":
+              out = `translateY(${H + 120}px) rotate(${left % 2 ? 24 : -24}deg)`;
+              break;
+            case "zoom":
+              out = "scale(2.2)";
+              break;
+            case "spin":
+              out = `rotate(${left % 2 ? 30 : -30}deg) scale(.2)`;
+              break;
+            case "fade":
+              out = "translateY(-3vh)";
+              break;
+            case "wipe":
+              out = `translateX(${W * 0.15}px)`;
+              break;
+            case "rise":
+              out = `translateY(${-H * 0.3}px)`;
+              break;
+            case "pop":
+              out = "scale(.6)";
+              break;
+            case "collide": {
+              const dx = left - W / 2;
+              const dy = top - H / 2;
+              const d = Math.hypot(dx, dy) || 1;
+              out = `translate(${(dx / d) * W * 0.35}px, ${(dy / d) * H * 0.35}px) scale(1.6)`;
+              break;
+            }
+            case "flip":
+              out = "perspective(1600px) rotateX(85deg)";
+              break;
+            case "swing":
+              out = "perspective(1600px) rotateY(-80deg)";
+              break;
+            case "stretch":
+              out = `translateX(${W * 0.2}px) scale(3, .3)`;
+              break;
+            case "squash":
+              out = "scale(1.3, 0)";
+              break;
+            case "rubber":
+              out = "scale(.1, 1.6)";
+              break;
+            case "skew":
+              out = `translateY(${-H * 0.2}px) skewX(35deg)`;
+              break;
+            case "fly":
+              out = `translate(${(left < W / 2 ? 1 : -1) * W * 0.6}px, ${(top < H / 2 ? 1 : -1) * H * 0.6}px) rotate(${left % 2 ? 60 : -60}deg)`;
+              break;
+            case "orbit":
+              out = `rotate(${left % 2 ? 45 : -45}deg) scale(.4)`;
+              break;
+            case "split":
+              out = "scale(1, .02)";
+              break;
+            case "iris":
+              out = "scale(.85)";
+              break;
+            case "cascade":
+              out = `translateY(${H * 0.25}px)`;
+              break;
+            case "wave":
+              out = `translateY(${-H * 0.2}px)`;
+              break;
+            default:
+              break;
+          }
+          try {
+            node.animate(
+              [
+                { transform: node.style.transform || "none", opacity: node.style.opacity || "1" },
+                { transform: out, opacity: 0 },
+              ],
+              { duration: dur, delay: i * 18, easing: "cubic-bezier(.5,0,.85,.4)", fill: "forwards" }
+            );
+          } catch {
+            node.style.opacity = "0";
+          }
+        });
+        setTimeout(() => el.remove(), dur + nodes.length * 18 + 180);
+      }
+
+      function applyCamera(W, H) {
+        stage.style.transformOrigin = "0 0";
+        root.classList.toggle("lc-drift", s.camera === "drift" && !reduced);
+        if (!units.length) return;
+        const boxes = units
+          .filter((u) => u.on || true)
+          .map((u) => {
+            const el = u.el;
+            const w = el.offsetWidth;
+            const h = el.offsetHeight;
+            const x = parseFloat(el.style.left) || 0;
+            const y = parseFloat(el.style.top) || 0;
+            return { x0: x - w / 2, x1: x + w / 2, y0: y - h / 2, y1: y + h / 2 };
+          });
+        const x0 = Math.min(...boxes.map((b) => b.x0));
+        const x1 = Math.max(...boxes.map((b) => b.x1));
+        const y0 = Math.min(...boxes.map((b) => b.y0));
+        const y1 = Math.max(...boxes.map((b) => b.y1));
+        const cx = (x0 + x1) / 2;
+        const cy = (y0 + y1) / 2;
+        if (s.camera === "follow" || s.camera === "auto" || s.camera === "stream") {
+          const bw = Math.max(1, x1 - x0);
+          const bh = Math.max(1, y1 - y0);
+          const scale = Math.min(1.55, W / (bw * 1.1), H / (bh * 1.1));
+          stage.style.transform =
+            scale > 1.06
+              ? `translate(${(W / 2 - cx * scale).toFixed(1)}px, ${(H / 2 - cy * scale).toFixed(1)}px) scale(${scale.toFixed(3)})`
+              : "none";
+        } else if (s.camera === "subtle") {
+          stage.style.transform = "scale(1.025)";
+        } else if (s.camera === "vertical") {
+          stage.style.transform = "none";
+          stage.classList.add("lc-vertical");
+        } else {
+          stage.style.transform = "none";
+          stage.classList.remove("lc-vertical");
+        }
+      }
+
       function buildLine(index) {
         if (!lyrics || !lyrics.synced || !lyrics.synced.length) return;
         const line = lyrics.synced[index];
@@ -277,8 +448,18 @@
           measure: measureText,
           layout: s.layout === "auto" ? "auto" : s.layout,
           theme: s.transition,
-          chaos: 0.35,
-          repetition: 0,
+          chaos:
+            ((Number(s.chaos) || 35) / 100) *
+            (0.45 +
+              (s.mood === false
+                ? 0.5
+                : line.sec
+                ? { chorus: 0.85, pre: 0.65, verse: 0.4, bridge: 0.3 }[line.sec.type] || 0.5
+                : 0.5) *
+                1.1),
+          repetition: line.rep || 0,
+          chorus: !!line.chorus,
+          sec: line.sec || null,
           dur: next ? Math.max(0, (Number(next.t_ms) - lineStart) / 1000) : 3,
           first: index === 0,
           last: index === lyrics.synced.length - 1,
@@ -290,15 +471,16 @@
         const lineOut = Math.max(0, (next ? Number(next.t_ms) - lineStart : 3000) / 1000);
         const fast = lineOut > 0 && lineOut < 2.4 ? Math.max(0.28, lineOut / 2.4) : 1;
 
+        const oldRecs = units;
         const outgoing = lineEl;
-        if (outgoing) {
-          outgoing.classList.add("lc-out");
-          setTimeout(() => outgoing.remove(), 420);
-        }
+        if (outgoing) exitLine(outgoing, lineTheme, W, H, fast);
+        lineTheme = theme;
         lineEl = document.createElement("div");
         lineEl.className = "lc-line";
         units = [];
         wordSpans = [];
+        lastHot = null;
+        lineStartAt = times.length ? times[0] : lineStart;
 
         let unitIndex = 0;
         for (const u of composed.units) {
@@ -313,13 +495,34 @@
           const pre = from.ex ? "perspective(1600px) " : "";
           const post = from.ex ? ` ${from.ex}` : "";
           const final = `${pre}translate(-50%, -50%) rotate(${u.r || 0}deg) scale(1)${from.id ? ` ${from.id}` : ""}`;
-          const start = `${pre}translate(${from.x - u.x}px, ${from.y - u.y}px) translate(-50%, -50%) rotate(${
+          let start = `${pre}translate(${from.x - u.x}px, ${from.y - u.y}px) translate(-50%, -50%) rotate(${
             from.r || 0
           }deg) scale(${from.s})${post}`;
           unitEl.style.transform = start;
           unitEl.style.opacity = "0";
-          const at = u.deco ? times[0] ?? lineStart : Math.min(...u.ids.map((i) => times[i] ?? lineStart));
+          let at = u.deco ? lineStartAt : Math.min(...u.ids.map((i) => times[i] ?? lineStart));
           const op = u.op == null ? 1 : u.op;
+
+          if (!u.deco && s.carry) {
+            const key = u.ids
+              .map((i) => tokens[i] || "")
+              .join(" ")
+              .toLowerCase()
+              .replace(/[^\p{L}\p{N}' ]/gu, "");
+            const old = oldRecs.find((r) => r.key === key && r.on && !r.used);
+            if (old) {
+              old.used = true;
+              old.el.style.visibility = "hidden";
+              const scale = old.geo.fs / u.fs;
+              start = `${pre}translate(${old.geo.x - u.x}px, ${old.geo.y - u.y}px) translate(-50%, -50%) rotate(${
+                old.geo.r - (u.r || 0)
+              }deg) scale(${scale})${post}`;
+              unitEl.style.transform = start;
+              unitEl.style.opacity = "1";
+              unitEl.classList.add("lc-carried");
+              at = lineStartAt;
+            }
+          }
 
           if (u.deco) {
             if (mods.includes("mirror")) {
@@ -350,21 +553,91 @@
               }
               const wAt = times[id] ?? lineStart;
               span.dataset.at = String(wAt);
+              span.dataset.word = word;
               unitEl.appendChild(span);
               if (j < u.ids.length - 1) unitEl.appendChild(document.createTextNode(CJKTest(tokens[id]) ? "" : " "));
-              wordSpans.push({ el: span, at: wAt });
+              wordSpans.push({ el: span, at: wAt, word });
             });
           }
           lineEl.appendChild(unitEl);
-          units.push({ el: unitEl, at, final, op, on: false });
+          const key = u.deco
+            ? ""
+            : u.ids
+                .map((i) => tokens[i] || "")
+                .join(" ")
+                .toLowerCase()
+                .replace(/[^\p{L}\p{N}' ]/gu, "");
+          units.push({
+            el: unitEl,
+            at,
+            final,
+            op,
+            on: false,
+            key,
+            geo: { x: u.x, y: u.y, r: u.r || 0, fs: u.fs },
+          });
         }
-        lineStartAt = times.length ? times[0] : lineStart;
         stage.appendChild(lineEl);
+        applyCamera(W, H);
         lineIndex = index;
       }
 
       function CJKTest(t) {
         return /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(String(t || ""));
+      }
+
+      function applyWordFx(el, word) {
+        if (s.lowPower || reduced) return;
+        const kind = CoreRef.wordFxKind(word);
+        if (!kind) return;
+        const R = Math.max(0.2, (Number(s.intensity) || 55) / 100);
+        const A = (kf, o) => {
+          try {
+            el.animate(kf, Object.assign({ easing: "cubic-bezier(.2,.8,.3,1)" }, o));
+          } catch {
+            /* animation support */
+          }
+        };
+        switch (kind) {
+          case "fall":
+            A([{ translate: "0 -.7em", rotate: "-6deg" }, { translate: "0 .12em", rotate: "3deg", offset: 0.7 }, { translate: "0 0", rotate: "0deg" }], { duration: 700, easing: "cubic-bezier(.5,0,.5,1.4)" });
+            return;
+          case "rise":
+            A([{ translate: "0 .6em", opacity: 0.3 }, { translate: "0 -.08em", opacity: 1, offset: 0.7 }, { translate: "0 0" }], { duration: 1100 });
+            return;
+          case "spin":
+            A([{ rotate: "-360deg", scale: 0.6 }, { rotate: "0deg", scale: 1 }], { duration: 800 });
+            return;
+          case "shake":
+            A([{ translate: "0 0" }, { translate: "-.05em .02em" }, { translate: ".05em -.02em" }, { translate: "-.04em 0" }, { translate: ".04em .02em" }, { translate: "0 0" }], { duration: 450, iterations: 2, easing: "linear" });
+            return;
+          case "boom":
+            A([{ scale: 2.1, opacity: 0.2 }, { scale: 0.92, opacity: 1, offset: 0.55 }, { scale: 1 }], { duration: 650 });
+            if (s.flashes !== false) {
+              try {
+                glow.animate([{ opacity: 0.9, scale: 0.4 }, { opacity: 0.25, scale: 1.3 }], { duration: 650 });
+              } catch {}
+            }
+            return;
+          case "small":
+            A([{ scale: 1 }, { scale: 0.78, opacity: 0.75 }], { duration: 600, fill: "forwards" });
+            return;
+          case "big":
+            A([{ scale: 1.55 }, { scale: 1 }], { duration: 700, easing: "cubic-bezier(.2,1.4,.4,1)" });
+            return;
+          case "fade":
+            A([{ opacity: 1 }, { opacity: 0.35 }], { duration: 900, fill: "forwards", easing: "ease-in" });
+            return;
+          case "stretch":
+            A([{ scale: "1.7 1" }, { scale: "1 1" }], { duration: 900, easing: "cubic-bezier(.2,.9,.3,1)" });
+            return;
+          case "pulse":
+            A([{ scale: 1 }, { scale: 1.18 }, { scale: 1 }, { scale: 1.12 }, { scale: 1 }], { duration: 900, easing: "ease-in-out" });
+            return;
+          default:
+            break;
+        }
+        A([{ scale: 1 }, { scale: 1 + 0.12 * R }, { scale: 1 }], { duration: 700, easing: "ease-out" });
       }
 
       function clearStage() {
@@ -405,8 +678,15 @@
           if (on) hot = w.el;
         }
         for (const w of wordSpans) w.el.classList.toggle("is-hot", s.wordSync && w.el === hot);
+        if (hot && hot !== lastHot) {
+          lastHot = hot;
+          applyWordFx(hot, hot.dataset.word || "");
+        }
         if (s.glow && !root.classList.contains("lc-degraded")) {
-          glow.style.opacity = String(0.18 + Math.min(0.24, (Number(s.intensity) || 55) / 420));
+          const react = Math.max(0, Math.min(1, (Number(s.reactivity) || 0) / 100));
+          glow.style.opacity = String(
+            Math.min(0.72, 0.16 + Math.min(0.2, (Number(s.intensity) || 55) / 500) + audio.low * 0.26 * react)
+          );
         }
         renderHud();
       }
@@ -441,6 +721,9 @@
           const res = await ctx.native.lyricsGet(tk.title, tk.artist, tk.album, tk.duration_ms || 0);
           if (my !== lyricsToken || die()) return;
           lyrics = res || null;
+          if (lyrics && lyrics.synced && CoreRef.prepLines) {
+            lyrics = { ...lyrics, synced: CoreRef.prepLines(lyrics.synced, tk.duration_ms || 0) };
+          }
         } catch {
           if (my === lyricsToken) lyrics = null;
         }
@@ -459,6 +742,23 @@
           hiddenNotice = false;
         }
         lineIndex = -2;
+      }
+
+      async function ensureCover(t) {
+        if (!t || t.art || t._coverPending || !t.title) return;
+        t._coverPending = true;
+        try {
+          const c = await ctx.native.mediaCoverLookup(t.title, t.artist, t.duration_ms || 0);
+          if (c && track === t && c.art) {
+            t.art = c.art;
+            t.accent = c.accent || t.accent;
+            t.secondary = c.secondary || t.secondary;
+            setAccent();
+            setBackground();
+          }
+        } catch {
+          /* artwork is optional */
+        }
       }
 
       async function ensurePalette(t) {
@@ -494,6 +794,7 @@
         }
         if (track.art !== lastArt || changed) setBackground();
         void ensurePalette(track);
+        void ensureCover(track);
         if (clock.durationMs !== next.duration_ms || changed) clock.durationMs = next.duration_ms;
         if (changed) clock.reset(next.position_ms, next.playing, at, next.duration_ms);
         else clock.sample(next.position_ms, next.playing, at, next.duration_ms);
@@ -521,6 +822,10 @@
             s.transition = name;
             lineIndex = -2;
           },
+          setCamera(name) {
+            s.camera = name;
+            lineIndex = -2;
+          },
           freeze(on) {
             debugFreeze = !!on;
           },
@@ -534,6 +839,55 @@
             return { track, trackKey, lines: lyrics && lyrics.synced ? lyrics.synced.length : 0, units: units.length };
           },
         };
+      }
+
+      function onSpectrum(payload) {
+        if (!payload) return;
+        const low = Math.max(0, Number(payload.low) || 0);
+        const mid = Math.max(0, Number(payload.mid) || 0);
+        const high = Math.max(0, Number(payload.high) || 0);
+        const rms = Math.max(0, Number(payload.rms) || 0);
+        audio.avg = audio.avg ? audio.avg * 0.92 + low * 0.08 : low;
+        const gain = Math.max(0.6, Math.min(4, 0.2 / (audio.avg || 0.05)));
+        audio.low = Math.min(2, low * gain);
+        audio.mid = Math.min(2, mid * gain);
+        audio.high = Math.min(2, high * gain);
+        audio.rms = Math.min(2, rms * gain);
+        root.style.setProperty("--lc-bass", String(audio.low));
+        const now = performance.now();
+        if (s.reactivity > 0 && audio.low > Math.max(0.35, audio.avg * gain * 1.55) && now - audio.lastKick > 180) {
+          audio.lastKick = now;
+          pulseGlow(0.9);
+        }
+      }
+
+      function pulseGlow(strength) {
+        if (reduced || s.lowPower || s.reactivity <= 0) return;
+        const k = (Number(s.reactivity) || 60) / 100;
+        try {
+          glow.animate(
+            [
+              { transform: "translate(-50%, -50%) scale(1)", opacity: 0.3 },
+              { transform: `translate(-50%, -50%) scale(${1 + 0.18 * strength * k})`, opacity: 0.65 },
+              { transform: "translate(-50%, -50%) scale(1)", opacity: 0.3 },
+            ],
+            { duration: 520, easing: "cubic-bezier(.2,.8,.3,1)" }
+          );
+        } catch {
+          /* optional */
+        }
+      }
+
+      function startAudio() {
+        if (!window.__TAURI__ || !window.__TAURI__.event) return;
+        void ctx.native.cinemaAudioStart().catch(() => {});
+        window.__TAURI__.event
+          .listen("cinema-spectrum", (e) => onSpectrum(e.payload))
+          .then((fn) => {
+            if (die()) fn();
+            else unlistenSpectrum = fn;
+          })
+          .catch(() => {});
       }
 
       let mediaTimer = 0;
@@ -645,6 +999,13 @@
         animation = 0;
         if (mediaTimer) clearInterval(mediaTimer);
         mediaTimer = 0;
+        if (unlistenSpectrum) {
+          try {
+            unlistenSpectrum();
+          } catch {}
+          unlistenSpectrum = null;
+        }
+        void ctx.native.cinemaAudioStop().catch(() => {});
       });
 
       let resizeT = 0;
@@ -665,6 +1026,10 @@
       setAccent();
       root.classList.toggle("lc-glow-on", !!s.glow);
       root.classList.toggle("lc-drift", s.camera === "drift" && !reduced);
+      root.style.setProperty("--lc-info-size", String((Number(s.infoSize) || 100) / 100));
+      root.style.setProperty("--lc-hud-lift", String(Number(s.hudLift) || 0));
+      root.style.setProperty("--lc-clock-size", String((Number(s.clockSize) || 100) / 100));
+      startAudio();
       if (s.clock24 !== undefined) clockEl.textContent = clockText(s.clock24);
       mediaTimer = setInterval(pollMedia, 1000);
       ctx.addTimer(container, () => clearInterval(mediaTimer));

@@ -550,6 +550,18 @@ async openFolder(path) {
     if (window.__TAURI__) return invoke("media_sessions");
     return [];
   },
+  async mediaCoverLookup(title, artist, durationMs) {
+    if (window.__TAURI__) return invoke("media_cover_lookup", { title, artist, durationMs });
+    return null;
+  },
+  async cinemaAudioStart() {
+    if (window.__TAURI__) return invoke("cinema_audio_start");
+    return null;
+  },
+  async cinemaAudioStop() {
+    if (window.__TAURI__) return invoke("cinema_audio_stop");
+    return null;
+  },
   async lyricsGet(title, artist, album, durationMs) {
     if (window.__TAURI__) return invoke("lyrics_get", { title, artist, album, durationMs });
     return null;
@@ -1668,11 +1680,15 @@ function lyricalCinemaSettings() {
     layout: "auto",
     transition: "mixed",
     intensity: 55,
+    reactivity: 60,
+    chaos: 35,
+    mood: true,
     wordSync: true,
     carry: true,
-    camera: "drift",
+    camera: "auto",
     background: "art",
     glow: true,
+    flashes: true,
     autoAccent: true,
     accent: "#ff9a62",
     dim: 55,
@@ -9250,6 +9266,49 @@ function renderCinemaSettings() {
   hint.innerHTML = `<span class="muted">Assign it to a tab slot under <b>Grid → App tabs</b>, then switch with Ctrl+1..9. It follows any Windows player via SMTC.</span>`;
   panel.appendChild(hint);
 
+  const PRESETS = {
+    custom: {},
+    minimal: { intensity: 30, reactivity: 20, chaos: 10, background: "solid", glow: false, flashes: false, camera: "off" },
+    calm: { intensity: 40, reactivity: 35, chaos: 20, background: "gradient", glow: true, flashes: false, camera: "drift" },
+    balanced: { intensity: 55, reactivity: 60, chaos: 35, background: "art", glow: true, flashes: true, camera: "drift" },
+    hype: { intensity: 75, reactivity: 85, chaos: 55, background: "art", glow: true, flashes: true, camera: "subtle" },
+    chaos: { intensity: 90, reactivity: 100, chaos: 90, background: "anim", glow: true, flashes: true, camera: "follow" },
+  };
+  const presetRow = document.createElement("div");
+  presetRow.className = "item-row";
+  presetRow.innerHTML = `
+    <label>Preset
+      <select id="lc-preset">
+        ${Object.keys(PRESETS)
+          .map((x) => `<option value="${x}" ${s.preset === x ? "selected" : ""}>${x}</option>`)
+          .join("")}
+      </select>
+    </label>
+    <label>Chaos <input id="lc-chaos" type="range" min="0" max="100" step="5" value="${s.chaos}" /> <span class="muted" id="lc-chaos-val">${s.chaos}</span></label>
+    <label><input id="lc-mood" type="checkbox" class="switch" ${s.mood ? "checked" : ""} /> Section mood</label>`;
+  panel.appendChild(presetRow);
+  presetRow.querySelector("#lc-preset").addEventListener("change", (e) => {
+    const name = e.target.value;
+    s.preset = name;
+    Object.assign(s, PRESETS[name] || {});
+    saveState();
+    renderCinemaSettings();
+    refresh();
+  });
+  const chaosInput = presetRow.querySelector("#lc-chaos");
+  const chaosVal = presetRow.querySelector("#lc-chaos-val");
+  chaosInput.addEventListener("input", (e) => {
+    s.chaos = Number(e.target.value);
+    chaosVal.textContent = String(s.chaos);
+    scheduleSave();
+  });
+  chaosInput.addEventListener("change", refresh);
+  presetRow.querySelector("#lc-mood").addEventListener("change", (e) => {
+    s.mood = e.target.checked;
+    saveState();
+    refresh();
+  });
+
   const style = document.createElement("div");
   style.className = "item-row";
   style.innerHTML = `
@@ -9272,7 +9331,12 @@ function renderCinemaSettings() {
     <label>Camera
       <select id="lc-camera">
         <option value="off" ${s.camera === "off" ? "selected" : ""}>Off</option>
+        <option value="auto" ${s.camera === "auto" ? "selected" : ""}>Auto</option>
         <option value="drift" ${s.camera === "drift" ? "selected" : ""}>Slow drift</option>
+        <option value="subtle" ${s.camera === "subtle" ? "selected" : ""}>Subtle</option>
+        <option value="follow" ${s.camera === "follow" ? "selected" : ""}>Follow</option>
+        <option value="stream" ${s.camera === "stream" ? "selected" : ""}>Stream</option>
+        <option value="vertical" ${s.camera === "vertical" ? "selected" : ""}>Vertical feed</option>
       </select>
     </label>`;
   panel.appendChild(style);
@@ -9281,9 +9345,11 @@ function renderCinemaSettings() {
   feel.className = "item-row";
   feel.innerHTML = `
     <label>Intensity <input id="lc-intensity" type="range" min="0" max="100" step="5" value="${s.intensity}" /> <span class="muted" id="lc-intensity-val">${s.intensity}</span></label>
+    <label>Audio react <input id="lc-reactivity" type="range" min="0" max="100" step="5" value="${s.reactivity}" /> <span class="muted" id="lc-reactivity-val">${s.reactivity}</span></label>
     <label>Dim <input id="lc-dim" type="range" min="0" max="100" step="5" value="${s.dim}" /> <span class="muted" id="lc-dim-val">${s.dim}%</span></label>
     <label><input id="lc-word" type="checkbox" class="switch" ${s.wordSync ? "checked" : ""} /> Word-by-word</label>
-    <label><input id="lc-glow" type="checkbox" class="switch" ${s.glow ? "checked" : ""} /> Glow</label>`;
+    <label><input id="lc-glow" type="checkbox" class="switch" ${s.glow ? "checked" : ""} /> Glow</label>
+    <label><input id="lc-flashes" type="checkbox" class="switch" ${s.flashes ? "checked" : ""} /> Flashes</label>`;
   panel.appendChild(feel);
 
   const colour = document.createElement("div");
@@ -9294,9 +9360,15 @@ function renderCinemaSettings() {
     <label>Background
       <select id="lc-background">
         <option value="art" ${s.background === "art" ? "selected" : ""}>Blurred cover</option>
-        <option value="solid" ${s.background === "solid" ? "selected" : ""}>Gradient</option>
+        <option value="gradient" ${s.background === "gradient" ? "selected" : ""}>Gradient</option>
+        <option value="solid" ${s.background === "solid" ? "selected" : ""}>Solid</option>
+        <option value="color" ${s.background === "color" ? "selected" : ""}>Tinted</option>
+        <option value="anim" ${s.background === "anim" ? "selected" : ""}>Animated</option>
+        <option value="drift" ${s.background === "drift" ? "selected" : ""}>Drifting art</option>
       </select>
-    </label>`;
+    </label>
+    <label>Background colour <input id="lc-bgcolor" type="color" value="${escapeHtml(s.bgColor || "#050507")}" /></label>
+    <label><input id="lc-invert" type="checkbox" class="switch" ${s.invert ? "checked" : ""} /> Invert background</label>`;
   panel.appendChild(colour);
 
   const info = document.createElement("div");
@@ -9312,6 +9384,27 @@ function renderCinemaSettings() {
       </select>
     </label>`;
   panel.appendChild(info);
+
+  const layoutScale = document.createElement("div");
+  layoutScale.className = "item-row";
+  layoutScale.innerHTML = `
+    <label>HUD size <input id="lc-infosize" type="range" min="60" max="160" step="5" value="${s.infoSize}" /> <span class="muted">${s.infoSize}%</span></label>
+    <label>HUD lift <input id="lc-hudlift" type="range" min="0" max="20" step="1" value="${s.hudLift}" /> <span class="muted">${s.hudLift}%</span></label>
+    <label>Clock size <input id="lc-clocksize" type="range" min="50" max="180" step="5" value="${s.clockSize}" /> <span class="muted">${s.clockSize}%</span></label>`;
+  panel.appendChild(layoutScale);
+  const bindRange = (id, key, fmt) => {
+    const el = layoutScale.querySelector(id);
+    el.addEventListener("input", (e) => {
+      s[key] = Number(e.target.value);
+      const label = el.parentElement.querySelector(".muted");
+      if (label) label.textContent = fmt ? fmt(s[key]) : String(s[key]);
+      scheduleSave();
+    });
+    el.addEventListener("change", refresh);
+  };
+  bindRange("#lc-infosize", "infoSize", (v) => `${v}%`);
+  bindRange("#lc-hudlift", "hudLift", (v) => `${v}%`);
+  bindRange("#lc-clocksize", "clockSize", (v) => `${v}%`);
 
   const perf = document.createElement("div");
   perf.className = "item-row";
@@ -9364,11 +9457,14 @@ function renderCinemaSettings() {
   bind("#lc-transition", "transition");
   bind("#lc-camera", "camera");
   bind("#lc-background", "background");
+  bind("#lc-bgcolor", "bgColor");
+  bind("#lc-invert", "invert", "checked");
   bind("#lc-pause", "pauseMode");
   bind("#lc-reduced", "reduceMotion");
   bind("#lc-fps", "fpsCap", "number");
   bind("#lc-word", "wordSync", "checked");
   bind("#lc-glow", "glow", "checked");
+  bind("#lc-flashes", "flashes", "checked");
   bind("#lc-autoaccent", "autoAccent", "checked");
   bind("#lc-info", "showInfo", "checked");
   bind("#lc-clock", "idleClock", "checked");
@@ -9385,6 +9481,15 @@ function renderCinemaSettings() {
     scheduleSave();
   });
   intensity.addEventListener("change", refresh);
+
+  const reactivity = panel.querySelector("#lc-reactivity");
+  const reactivityVal = panel.querySelector("#lc-reactivity-val");
+  reactivity.addEventListener("input", (e) => {
+    s.reactivity = Number(e.target.value);
+    reactivityVal.textContent = String(s.reactivity);
+    scheduleSave();
+  });
+  reactivity.addEventListener("change", refresh);
 
   const dim = panel.querySelector("#lc-dim");
   const dimVal = panel.querySelector("#lc-dim-val");

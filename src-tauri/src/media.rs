@@ -339,3 +339,129 @@ pub fn media_now_playing(session_id: Option<String>) -> Result<MediaInfo, String
 pub fn media_sessions() -> Result<Vec<MediaSession>, String> {
     platform::list_sessions()
 }
+
+#[derive(Serialize, Clone)]
+pub struct CoverLookup {
+    pub url: String,
+    pub art: String,
+    pub accent: String,
+    pub secondary: String,
+}
+
+static COVER_LOOKUPS: OnceLock<StdMutex<HashMap<String, CoverLookup>>> = OnceLock::new();
+
+fn cover_lookups() -> &'static StdMutex<HashMap<String, CoverLookup>> {
+    COVER_LOOKUPS.get_or_init(|| StdMutex::new(HashMap::new()))
+}
+
+fn norm_text(s: &str) -> String {
+    s.to_lowercase()
+        .replace(['(', '[', ')', ']'], " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Fallback artwork for players that do not expose an SMTC thumbnail. Uses the
+/// public iTunes Search API (no key) and caches by title/artist for the process.
+#[tauri::command]
+pub fn media_cover_lookup(
+    title: String,
+    artist: String,
+    duration_ms: u64,
+) -> Result<Option<CoverLookup>, String> {
+    let title = title.trim().to_string();
+    let artist = artist.trim().to_string();
+    if title.is_empty() {
+        return Ok(None);
+    }
+    let key = format!("{}|{}", title.to_lowercase(), artist.to_lowercase());
+    if let Some(hit) = cover_lookups().lock().unwrap().get(&key).cloned() {
+        return Ok(Some(hit));
+    }
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .user_agent("lost-board/0.1")
+        .build()
+        .map_err(|e| e.to_string())?;
+    let term = format!("{artist} {title}");
+    let resp = client
+        .get("https://itunes.apple.com/search")
+        .query(&[("term", term.as_str()), ("entity", "song"), ("limit", "10")])
+        .send()
+        .map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Ok(None);
+    }
+    let json: serde_json::Value = resp.json().map_err(|e| e.to_string())?;
+    let results = json.get("results").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let nt = norm_text(&title);
+    let na = norm_text(&artist);
+    let mut best: Option<(i64, String, String)> = None;
+    for r in results {
+        let track = r.get("trackName").and_then(|v| v.as_str()).unwrap_or("");
+        let who = r.get("artistName").and_then(|v| v.as_str()).unwrap_or("");
+        let art = r.get("artworkUrl100").and_then(|v| v.as_str()).unwrap_or("");
+        if art.is_empty() {
+            continue;
+        }
+        let mut score = 0i64;
+        if norm_text(track) == nt {
+            score += 6;
+        } else if norm_text(track).contains(&nt) || nt.contains(&norm_text(track)) {
+            score += 3;
+        }
+        if na.is_empty() || norm_text(who) == na {
+            score += 3;
+        } else if norm_text(who).contains(&na) || na.contains(&norm_text(who)) {
+            score += 1;
+        }
+        if duration_ms > 0 {
+            if let Some(ms) = r.get("trackTimeMillis").and_then(|v| v.as_i64()) {
+                if (ms - duration_ms as i64).abs() < 4000 {
+                    score += 2;
+                }
+            }
+        }
+        if best.as_ref().map(|(s, _, _)| score > *s).unwrap_or(true) {
+            best = Some((score, art.replace("100x100", "600x600"), who.to_string()));
+        }
+    }
+    let Some((score, url, _who)) = best else {
+        return Ok(None);
+    };
+    if score < 3 {
+        return Ok(None);
+    }
+    let bytes = client
+        .get(&url)
+        .send()
+        .map_err(|e| e.to_string())?
+        .bytes()
+        .map_err(|e| e.to_string())?;
+    if bytes.len() > 8 * 1024 * 1024 {
+        return Ok(None);
+    }
+    let palette = crate::palette_from_image_bytes(&bytes).ok();
+    let ext = if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        "png"
+    } else if bytes.starts_with(b"GIF8") {
+        "gif"
+    } else if bytes.len() > 12 && &bytes[0..4] == b"RIFF" {
+        "webp"
+    } else {
+        "jpeg"
+    };
+    let art = format!(
+        "data:image/{ext};base64,{}",
+        base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &bytes)
+    );
+    let out = CoverLookup {
+        url,
+        art,
+        accent: palette.as_ref().map(|p| p.accent.clone()).unwrap_or_default(),
+        secondary: palette.as_ref().map(|p| p.secondary.clone()).unwrap_or_default(),
+    };
+    cover_lookups().lock().unwrap().insert(key, out.clone());
+    Ok(Some(out))
+}
