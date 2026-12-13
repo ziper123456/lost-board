@@ -82,11 +82,6 @@
     return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
 
-  function fmtTime(ms) {
-    const total = Math.max(0, Math.round((Number(ms) || 0) / 1000));
-    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
-  }
-
   function clockText(clock24) {
     const d = new Date();
     return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: !clock24 });
@@ -153,7 +148,6 @@
                 <div class="lc-title"></div>
                 <div class="lc-artist"></div>
                 <div class="lc-progress"><span></span></div>
-                <div class="lc-times"><span class="lc-now">0:00</span><span class="lc-dur">0:00</span></div>
               </div>
             </div>
             <div class="lc-clock" hidden></div>
@@ -188,8 +182,6 @@
       const titleEl = root.querySelector(".lc-title");
       const artistEl = root.querySelector(".lc-artist");
       const progress = root.querySelector(".lc-progress span");
-      const nowEl = root.querySelector(".lc-now");
-      const durEl = root.querySelector(".lc-dur");
       const clockEl = root.querySelector(".lc-clock");
       const idleClockEl = root.querySelector(".lc-idle-clock");
       const offsetEl = root.querySelector(".lc-offset");
@@ -824,9 +816,7 @@
         if (!track) {
           titleEl.textContent = "";
           artistEl.textContent = "";
-          durEl.textContent = "0:00";
-          nowEl.textContent = "0:00";
-          progress.style.width = "0%";
+          progress.style.transform = "scaleX(0)";
           return;
         }
         titleEl.textContent = track.title || "Unknown title";
@@ -835,10 +825,8 @@
         const span = lyrics && lyrics.spanMs ? lyrics.spanMs : 0;
         const durMs =
           span > 30000 && (!track.duration_ms || track.duration_ms > span * 1.6) ? span : track.duration_ms || 0;
-        durEl.textContent = fmtTime(durMs);
         const now = clock.position(performance.now());
-        nowEl.textContent = fmtTime(now);
-        progress.style.width = `${durMs ? Math.min(100, (now / durMs) * 100) : 0}%`;
+        progress.style.transform = `scaleX(${durMs ? Math.min(1, now / durMs) : 0})`;
       }
 
       function renderDebugHud(now) {
