@@ -275,6 +275,7 @@
         evHat: 0,
         evDrop: 0,
         pk: { l: 0.001, m: 0.001, h: 0.001, t: 0.001 },
+        lastVisualKick: 0,
       };
       let autoOffsetSec = 0;
       let syncOnsets = [];
@@ -2763,34 +2764,25 @@
       function runAudioEvents(now) {
         if (reduced || s.lowPower || s.reactivity < 10) return;
         const R = Math.max(0, Math.min(1, (Number(s.reactivity) || 0) / 100));
-        // The original only punches/shakes the camera in subtle / tiktok mode.
-        const camBeat = lineCamMode === "subtle" || lineCamMode === "vertical";
+        // Only an explicit subtle/tiktok camera may pulse; Auto must stay still.
+        const camBeat = s.camera === "subtle" || s.camera === "vertical";
         if (audio.evKick) {
           const k = audio.evKick;
           audio.evKick = 0;
-          pulseGlow(audioBaseGlow() + (0.25 + 0.35 * k) * R, 260);
-          unitPulse([{ scale: 1 + 0.03 * R * (0.5 + k) }, { scale: 1 }], 190);
-          if (camBeat) camPunch();
+          // Visual pulses are capped to one every 900 ms so double-time kick
+          // detection cannot flash the words and light at twice the musical rate.
+          if (now - audio.lastVisualKick >= 900) {
+            audio.lastVisualKick = now;
+            pulseGlow(audioBaseGlow() + (0.25 + 0.35 * k) * R, 260);
+            unitPulse([{ scale: 1 + 0.03 * R * (0.5 + k) }, { scale: 1 }], 190);
+            if (camBeat) camPunch();
+          }
         }
         if (audio.evDrop) {
           audio.evDrop = 0;
           if (s.flashes !== false) pulseGlow(1, 900, true);
           unitPulse([{ scale: 1 + 0.07 * R }, { scale: 1 }], 420, "cubic-bezier(.2,1.4,.4,1)");
           if (camBeat) camShake();
-        }
-        if (
-          audio.dist > 0.18 &&
-          s.flashes !== false &&
-          audio.shimAt &&
-          now - audio.shimAt > 520
-        ) {
-          audio.shimAt = now;
-          unitPulse([{ scale: 1 }, { scale: 1 + 0.012 * R }, { scale: 1 }], 500, "ease-in-out");
-        }
-        if (audio.dist > 0.18 && s.flashes !== false) {
-          if (!audio.shimAt) audio.shimAt = now;
-        } else {
-          audio.shimAt = 0;
         }
       }
 

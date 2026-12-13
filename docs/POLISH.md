@@ -233,6 +233,9 @@ Fixed in this pass:
   explicitly in Camera settings.
 - Audio reactivity defaults to **0**. Slider values 1–9 are treated as off so a tiny
   non-zero value cannot trigger full-strength kick/drop pulses or word FX.
+- Beat visuals are capped to one pulse per 900 ms, preventing double-time kick detection
+  from flickering words/light at twice the musical tempo. The extra heat shimmer word
+  flash was removed; Auto camera no longer triggers beat punch/shake.
 - 24 fps whole-monitor captures at both 825×480 and 2560×1440 show lyric text remaining
   visible through the 25–65 s Serotonin segment.
 
