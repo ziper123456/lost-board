@@ -49,7 +49,7 @@
     debug: false,
     offsetMs: 0,
     sessionId: "",
-    autosync: false,
+    autosync: true,
   };
 
   function settings(ctx) {
@@ -299,6 +299,9 @@
       let softArtBg = "";
       let softCoverArt = "";
       let softArtPending = "";
+      let artAccent = "";
+      let artAccentSrc = "";
+      let artAccentPending = "";
       let coverPendingKey = "";
       let coverTriedKey = "";
       let palettePendingKey = "";
@@ -482,10 +485,15 @@
         return null;
       }
 
+      function autoAccentColor() {
+        if (s.autoAccent && artAccentSrc && track && artAccentSrc === track.art) return artAccent;
+        return (s.autoAccent && track && track.accent) || s.accent;
+      }
+
       function sectionAccentColor(sec) {
         const sc = CoreRef.sceneFor ? CoreRef.sceneFor(sec && sec.type) : null;
         if (!sc || s.choreo === false || !window.Colors) return null;
-        const raw = (s.autoAccent && track && track.accent) || s.accent;
+        const raw = autoAccentColor();
         if (!/^#[0-9a-f]{6}$/i.test(raw)) return null;
         const rgb = window.Colors.hexToRgb(raw);
         const hsl = window.Colors.rgbToHsl(rgb.r, rgb.g, rgb.b);
@@ -502,7 +510,7 @@
       }
 
       function setAccent() {
-        const raw = (s.autoAccent && track && track.accent) || s.accent;
+        const raw = autoAccentColor();
         const secColor = currentSec ? sectionAccentColor(currentSec) : null;
         let safe = secColor || raw;
         if (!secColor && window.Colors && /^#[0-9a-f]{6}$/i.test(raw)) {
@@ -513,7 +521,8 @@
             const out = window.Colors.hslToRgb(mh / 360, ms / 100, ml / 100);
             safe = window.Colors.rgbToHex(out.r, out.g, out.b);
           } else {
-            safe = hsl.s < 0.22 ? s.accent : window.Colors.clampLightness(raw, 0.58, 0.82);
+            const fromArt = s.autoAccent && artAccentSrc && track && artAccentSrc === track.art;
+            safe = hsl.s < 0.22 && !fromArt ? s.accent : window.Colors.clampLightness(raw, 0.58, 0.82);
           }
         }
         root.style.setProperty("--lc-accent", safe);
@@ -650,7 +659,7 @@
       }
 
       function setBgFallback() {
-        const accent = (s.autoAccent && track && track.accent) || s.accent;
+        const accent = autoAccentColor();
         const second = (track && track.secondary) || accent;
         bg.style.backgroundImage = `radial-gradient(80% 80% at 50% 20%, ${accent}44, ${s.bgColor || "#0f0f14"} 70%)`;
         bg.style.backgroundColor = "transparent";
@@ -715,17 +724,73 @@
         img.src = src;
       }
 
+      // Original accentFromImage(): sample at 24x24, choose the pixel with the
+      // highest saturation * brightness, then force a readable vivid HSL.
+      function extractArtAccent(src) {
+        if (!src || !window.Colors || artAccentSrc === src || artAccentPending === src) return;
+        artAccentPending = src;
+        const img = new Image();
+        img.decoding = "async";
+        img.onload = () => {
+          if (artAccentPending === src) artAccentPending = "";
+          if (!alive || !track || track.art !== src) return;
+          try {
+            const c = document.createElement("canvas");
+            c.width = c.height = 24;
+            const x = c.getContext("2d");
+            if (!x) return;
+            x.drawImage(img, 0, 0, 24, 24);
+            const d = x.getImageData(0, 0, 24, 24).data;
+            let best = -1;
+            let bh = 0;
+            let bs = 0;
+            for (let i = 0; i < d.length; i += 4) {
+              const r = d[i] / 255;
+              const g = d[i + 1] / 255;
+              const b = d[i + 2] / 255;
+              const mx = Math.max(r, g, b);
+              const mn = Math.min(r, g, b);
+              const sat = mx ? (mx - mn) / mx : 0;
+              const score = sat * mx;
+              if (score > best) {
+                best = score;
+                bs = sat;
+                const dd = mx - mn;
+                bh = dd === 0 ? 0 : mx === r ? ((g - b) / dd) % 6 : mx === g ? (b - r) / dd + 2 : (r - g) / dd + 4;
+                bh = (bh * 60 + 360) % 360;
+              }
+            }
+            const sPct = bs < 0.15 ? 0 : Math.max(65, bs * 100);
+            const lPct = bs < 0.15 ? 94 : 64;
+            const out = window.Colors.hslToRgb(bh / 360, sPct / 100, lPct / 100);
+            const hex = window.Colors.rgbToHex(out.r, out.g, out.b);
+            if (!/^#[0-9a-f]{6}$/i.test(hex)) return;
+            artAccent = hex;
+            artAccentSrc = src;
+            track.accent = hex;
+            setAccent();
+          } catch {
+            /* CORS/tainted covers fall back to the native palette */
+          }
+        };
+        img.onerror = () => {
+          if (artAccentPending === src) artAccentPending = "";
+        };
+        img.src = src;
+      }
+
       function setBackground() {
         if (!track) return;
         bg.classList.remove("lc-bg-anim", "lc-bg-drift");
         root.classList.toggle("lc-invert", !!s.invert);
-        const accent = (s.autoAccent && track.accent) || s.accent;
+        const accent = autoAccentColor();
         const second = track.secondary || accent;
         const mode = s.background || "art";
         renderBlobs(mode);
         if (track.art) {
           lastArt = track.art;
           if (softArtSrc !== track.art) softenArt(track.art);
+          extractArtAccent(track.art);
         } else {
           lastArt = "";
           softArtSrc = "";

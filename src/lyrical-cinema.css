@@ -37,7 +37,27 @@
   animation: lc-bg-drift 46s ease-in-out infinite alternate;
 }
 
-.lc-invert .lc-bg { filter: invert(0.9) hue-rotate(180deg) saturate(1.1); }
+.lc-app.lc-invert {
+  background: #f7f7f4;
+}
+
+.lc-app.lc-invert .lc-bg,
+.lc-app.lc-invert .lc-blobs,
+.lc-app.lc-invert .lc-scrim,
+.lc-app.lc-invert .lc-stage,
+.lc-app.lc-invert .lc-meta,
+.lc-app.lc-invert .lc-sync,
+.lc-app.lc-invert .lc-clock,
+.lc-app.lc-invert .lc-idle-clock,
+.lc-app.lc-invert .lc-debug,
+.lc-app.lc-invert .lc-degraded {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+.lc-app.lc-invert .lc-glow {
+  filter: invert(1) hue-rotate(180deg);
+  mix-blend-mode: multiply;
+}
 
 .lc-blobs {
   position: absolute;
