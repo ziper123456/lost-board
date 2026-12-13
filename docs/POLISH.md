@@ -228,9 +228,12 @@ Fixed in this pass:
   even when follow-camera selection had been declined, moving otherwise-fixed lines.
   The guard is now follow-only and word targets use live element rects.
 - Re-captured 40 s of actual playback: zero current hot words outside the viewport.
-- Auto camera is static Subtle for all app windows. Stream/Follow panning was authored
-  for the wallpaper's full canvas and isolated words even at 2560 px; both stay available
-  explicitly in Camera settings.
+- Auto camera is back on the original Follow/Stream selection, so lines and camera move
+  like the wallpaper. The active-word guard now snaps the camera when a fast Stream/Canvas
+  move leaves the sung word far outside the stage, preventing a lost lyric while keeping
+  the normal per-word glide.
+- Follow-mode canvas keeps previous lines on screen as dimmed remnants, matching the
+  original overlapping-text look instead of hard-cutting the old line.
 - Audio reactivity defaults to **0**. Slider values 1–9 are treated as off so a tiny
   non-zero value cannot trigger full-strength kick/drop pulses or word FX.
 - Beat visuals are capped to one pulse per 900 ms, preventing double-time kick detection

@@ -184,6 +184,15 @@ assert.ok(Math.abs(Core.fastFactor(1, true, 60, 0.2) - (1 / 2.4) * 1.25 * 1.15) 
 assert.ok(Math.abs(Core.fastFactor(0.2, true, 60, 0.2) - 0.28 * 1.25 * 1.15) < 1e-9);
 assert.ok(Math.abs(Core.fastFactor(2.3, true, 60, 0.2) - 1.35) < 1e-9);
 
+// original camEff(): sectioned auto is mostly Follow, some verses Stream;
+// unsectioned songs choose once by hash and mood bias.
+assert.strictEqual(Core.autoCamMode({ type: "verse", num: 1 }, "Serotonin", "Test", null), "stream");
+assert.strictEqual(Core.autoCamMode({ type: "verse", num: 1 }, "Transition Lab", "Test", null), "follow");
+assert.strictEqual(Core.autoCamMode({ type: "chorus", num: 1 }, "Serotonin", "Test", null), "follow");
+assert.strictEqual(Core.autoCamMode({ type: "chorus", num: 2 }, "Serotonin", "Test", null), "follow");
+assert.strictEqual(Core.autoCamMode(null, "Track 4", "Test", "intense"), "follow");
+assert.strictEqual(Core.autoCamMode(null, "Song 17", "Test", "intense"), "stream");
+
 // autosync: median offset with confidence gate
 const syncLines = Array.from({ length: 10 }, (_, i) => ({ t_ms: i * 5000 + 5000, text: "line " + i }));
 const syncOnsets = syncLines.map((l) => ({ t: l.t_ms / 1000 - 0.1, s: 1 }));

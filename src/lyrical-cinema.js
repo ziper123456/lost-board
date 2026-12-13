@@ -239,6 +239,9 @@
       let camLastLine = -9;
       let camFollowCalls = 0;
       let camFollowInfo = null;
+      let camEnsureCalls = 0;
+      let camEnsureFixes = 0;
+      let camEnsureInfo = null;
       let lineCamMode = "off";
       let linePhase = null;
       let lineWheel = null;
@@ -948,13 +951,14 @@
         return s.camera !== "off" && !s.lowPower && !reduced;
       }
 
-      function camModeNow() {
+      function camModeNow(line) {
         if (!camOn()) return "off";
         if (s.camera !== "auto") return s.camera;
-        // Auto stays on static framing. Stream/Follow panning is authored for the
-        // wallpaper's multi-screen canvas and can isolate words in any app window.
-        // Both modes remain available explicitly in Camera settings.
-        return "subtle";
+        // Original camEff(): auto is mostly Follow, with some verses flowing as
+        // Stream. Sections choose; without sections the song hash does.
+        const L = line || (lyrics && lyrics.synced ? lyrics.synced[lineIndex] : null);
+        const bias = fontBiasNow(L || null);
+        return CoreRef.autoCamMode(L && L.sec, track && track.title, track && track.artist, bias);
       }
 
       function cameraPick() {
@@ -1192,7 +1196,7 @@
 
       function camEnter(W, H) {
         if (!camOn()) return;
-        const mode = camModeNow();
+        const mode = lineCamMode || camModeNow();
         if (mode !== "subtle" && mode !== "vertical") return;
         const h = CoreRef.hashStr((lineText || "") + "|cam|" + (lineRep || 0));
         const dir = h & 1 ? 1 : -1;
@@ -1382,7 +1386,7 @@
         root.classList.toggle("lc-drift", s.camera === "drift" && !reduced);
         currentSec = currentSec || null;
         if (!units.length) return;
-        const mode = camModeNow();
+        const mode = lineCamMode || "off";
         if (!camOn() || mode === "off") {
           camFollow = false;
           setCamera(0, 0, 1, true);
@@ -1660,18 +1664,41 @@
           lineEl.querySelector(".lc-w.is-on") ||
           (units[0] && units[0].el);
         if (!active) return;
+        camEnsureCalls++;
         const r = active.getBoundingClientRect();
         const margin = Math.min(sr.width, sr.height) * 0.06;
+        camEnsureInfo = { w: String(active.textContent || "").slice(0, 16), x: Math.round(r.left), y: Math.round(r.top) };
         if (
           r.right < sr.left + margin ||
           r.left > sr.right - margin ||
           r.bottom < sr.top + margin ||
           r.top > sr.bottom - margin
         ) {
+          camEnsureFixes++;
           const cr = cameraEl.getBoundingClientRect();
           const tx = cr.left - sr.left + (W2 / 2 - (r.left + r.width / 2 - sr.left));
           const ty = cr.top - sr.top + (H2 / 2 - (r.top + r.height / 2 - sr.top));
-          setCamera(tx, ty, camZ, false, 90);
+          // Failsafe: if a fast stream/canvas move has left the active word far
+          // outside the stage, snap first and let the next word animate normally.
+          const far =
+            r.right < sr.left - sr.width * 0.15 ||
+            r.left > sr.right + sr.width * 0.15 ||
+            r.bottom < sr.top - sr.height * 0.15 ||
+            r.top > sr.bottom + sr.height * 0.15;
+          camEnsureInfo = {
+            ...camEnsureInfo,
+            w2: W2,
+            h2: H2,
+            crLeft: Math.round(cr.left),
+            crTop: Math.round(cr.top),
+            srLeft: Math.round(sr.left),
+            rw: Math.round(r.width),
+            rh: Math.round(r.height),
+            far,
+            tx: Math.round(tx),
+            ty: Math.round(ty),
+          };
+          setCamera(tx, ty, camZ, far, 90);
         }
       }
 
@@ -1842,7 +1869,7 @@
           lastSecKey = "";
           setAccent();
         }
-        lineCamMode = titleLine ? "subtle" : camModeNow();
+        lineCamMode = titleLine ? "subtle" : camModeNow(line);
         if (lineCamMode !== "follow") pendingDive = null;
         const streamRun =
           lineCamMode === "stream" && prevCamMode === "stream" && !gapBefore && lineStart - Number((prev && prev.t_ms) || 0) <= 4200;
@@ -1962,11 +1989,7 @@
             hopStream(outgoing, W, H);
           } else {
             if (streamLive.length) clearStream(0.35);
-            if (outgoing) {
-              outgoing.style.transition = "opacity 0.2s ease";
-              outgoing.style.opacity = "0";
-              setTimeout(() => outgoing.remove(), 240);
-            }
+            if (outgoing) exitLine(outgoing, lineTheme, W, H, outgoingFast, oldRecs, outgoingBox);
           }
         } else {
           if (streamLive.length) clearStream(0.35);
@@ -2630,10 +2653,15 @@
               sec: currentSec && currentSec.type,
               secKey: lastSecKey,
               choreo: s.choreo,
+              phase: linePhase,
+              wheel: !!lineWheel,
               accent: root.style.getPropertyValue("--lc-accent"),
               trackAccent: track && track.accent,
               followCalls: camFollowCalls,
               followInfo: camFollowInfo,
+              ensureCalls: camEnsureCalls,
+              ensureFixes: camEnsureFixes,
+              ensureInfo: camEnsureInfo,
               transform: cameraEl.style.transform,
             };
           },

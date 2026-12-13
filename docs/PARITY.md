@@ -257,7 +257,8 @@ section choreography.
 | Stream | ✅ | Path composition, stacked live lines, per-word framing, wheel rotation |
 | Vertical / tiktok | ✅ | camEnter moves, word nudges and gated beat punch/shake |
 | Subtle | ✅ | Constant 1.025–1.05 scale |
-| Auto | ✅ | Follow/stream chosen by section, matching the original rule |
+| Auto | ✅ | Follow/stream chosen by section, matching the original rule; active-word snap prevents far-offstage Stream travel |
+| Canvas overlap | ✅ | Follow mode parks previous lines as dimmed remnants instead of hard-cutting them |
 | Section push/pan | ✅ | Section-indexed scale push and pan |
 | Kick punch / camera shake | ✅ | Spectrum kick punch and drop shake, gated to subtle/tiktok as in the original |
 | Whip / spin / swing / punch moves | ✅ | Full move set incl. rise/dutch/whipV |

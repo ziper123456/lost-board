@@ -1083,6 +1083,16 @@ function compRing(words){
     return fast;
   }
 
+  // Original camEff(): sectioned songs are mostly Follow with some Stream
+  // verses; unsectioned songs choose one mode for the whole song by hash.
+  function autoCamMode(sec, title, artist, bias) {
+    if (sec && sec.type) {
+      return sec.type === "verse" && hashStr(`${title || ""}|v${sec.num || 1}|stream`) % 100 < 40 ? "stream" : "follow";
+    }
+    const h = hashStr(`${title || ""}|${artist || ""}|cam`) % 100;
+    return h < (bias === "intense" ? 85 : 70) ? "follow" : "stream";
+  }
+
   const WORD_FX = [
     [/^(fall|falls|falling|fell|drop|drops|dropping|down|sink|sinking|crash|crashing|gravity)$/, "fall"],
     [/^(rise|rising|rose|up|high|higher|fly|flying|float|floating|sky|heaven|lift|soar)$/, "rise"],
@@ -1580,6 +1590,7 @@ function compRing(words){
     pickTransition,
     resolveTheme,
     fastFactor,
+    autoCamMode,
     tokenize,
     measure: fallbackMeasure,
     wordTimes,
