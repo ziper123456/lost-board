@@ -135,6 +135,15 @@
   contain: layout paint style;
 }
 
+/* Exact original .exit wrapper timing for whole-line exits. */
+.lc-line.lc-exit {
+  transition: transform 0.6s cubic-bezier(0.6, 0, 0.4, 1), opacity 0.55s ease 0.05s;
+}
+
+.lc-app.lc-reduced .lc-line.lc-exit {
+  transition: none;
+}
+
 .lc-unit {
   position: absolute;
   display: inline-block;
@@ -209,21 +218,12 @@
 .lc-w.is-on { opacity: 1; }
 .lc-w.is-hot { color: var(--lc-accent); text-shadow: 0 0 var(--lc-glow, 0.12em) var(--lc-accent); }
 
-.lc-carried .lc-w { opacity: 0.45; }
+.lc-carried .lc-w { opacity: 0.4; }
 .lc-carried .lc-w.is-on { opacity: 1; }
 .lc-carry { transition: transform 0.75s cubic-bezier(0.65, 0, 0.25, 1), opacity 0.01s; }
 
 .lc-l {
   display: inline-block;
-  opacity: 0;
-  transform: translateY(0.3em) rotate(3deg);
-  transition: opacity 0.18s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.lc-w.is-on .lc-l {
-  opacity: 1;
-  transform: none;
-  transition-delay: calc(var(--i, 0) * 22ms);
 }
 
 .lc-t-fade { opacity: 0; }

@@ -33,6 +33,10 @@
   };
   const RR = () => (RNG ? RNG() : Math.random());
   const rnd = (a, b) => a + RR() * (b - a);
+  // Transitions in the original use Math.random directly, independent of the
+  // seeded composition RNG, so repeated lines do not always move the same way.
+  const trnd = (a, b) => a + Math.random() * (b - a);
+  const tpick = (a) => a[Math.floor(Math.random() * a.length)];
   const pick = (a) => {
     if (FONT_BIAS && a.length > 1 && typeof a[0] === "string" && a[0].startsWith("f-")) {
       const weights = a.map((f) => FONT_W[FONT_BIAS][f] ?? 1);
@@ -1034,23 +1038,49 @@ function compRing(words){
     smooth: ["fade", "wipe", "rise", "zoom", "iris", "split", "swing", "cascade", "wave", "orbit"],
     letters: ["cascade", "wave"],
   };
+  const THEME_NAMES = new Set(THEME_SETS.mixed);
 
-  function pickTransition(text, theme, rep, lastTheme, low, sec, mood) {
-    if (low) return pick(["fade", "rise", "wipe"]);
-    if (THEME_SETS[theme] && !["mixed", "energetic", "smooth", "letters"].includes(theme)) return theme;
+  function pickTransition(text, theme, rep, lastTheme, low, sec, mood, chorus) {
+    if (low) return tpick(["fade", "rise", "wipe"]);
+    // An explicit theme bypasses every pool. Check the theme list, not the
+    // group table: THEME_SETS only contains the group names.
+    if (THEME_NAMES.has(theme)) return theme;
     const name = THEME_SETS[theme] ? theme : "mixed";
+    const scene = name === "mixed" && sec && SCENES[sec.type] ? SCENES[sec.type] : null;
+    // A chorus always keeps the same shot for the same text. This branch runs
+    // before the mood pools and still honours the scene pool when choreography
+    // is active, matching the original order.
+    if (chorus && text) {
+      const set = (scene ? scene.themes : THEME_SETS[name] || THEME_SETS.mixed).filter((t) => t !== "glitch");
+      const j = hashStr(text.toLowerCase()) + (rep || 0) * 5;
+      let t = set[j % set.length];
+      if (t === lastTheme && set.length > 1) t = set[(j + 1) % set.length];
+      return t;
+    }
     let set = THEME_SETS[name];
     if (name === "mixed" && mood != null) {
       if (mood < 0.35) set = THEME_SETS.smooth;
       else if (mood > 0.66) set = THEME_SETS.energetic;
     }
-    if (name === "mixed" && sec && SCENES[sec.type]) set = SCENES[sec.type].themes;
-    if (name === "mixed" && lastTheme && set.includes(lastTheme)) {
-      const filtered = set.filter((t) => t !== lastTheme);
-      if (filtered.length) set = filtered;
+    if (scene) set = scene.themes;
+    const filtered = lastTheme ? set.filter((t) => t !== lastTheme) : set;
+    return tpick(filtered.length ? filtered : set);
+  }
+
+  function resolveTheme(theme, text) {
+    return (theme === "cascade" || theme === "wave") && RTL.test(text || "") ? "fade" : theme;
+  }
+
+  // Original fast-line factor: short lines plus live BPM/energy.
+  function fastFactor(lineDur, moodOn, bpm, moodNow) {
+    let fast = lineDur && lineDur < 2.4 ? Math.max(0.28, lineDur / 2.4) : 1;
+    if (moodOn) {
+      const b = Number(bpm) || 0;
+      const speed = b ? (b > 140 ? 0.82 : b < 85 ? 1.25 : 1) : 1;
+      const energy = moodNow < 0.3 ? 1.15 : moodNow > 0.7 ? 0.88 : 1;
+      fast = Math.min(1.35, fast * speed * energy);
     }
-    const j = hashStr((text || "").toLowerCase()) + ((sec && sec.type === "chorus" ? rep : 0) || 0) * 5;
-    return set[j % set.length];
+    return fast;
   }
 
   const WORD_FX = [
@@ -1230,7 +1260,10 @@ function compRing(words){
           fontBias: o.fontBias,
         });
         const units = streamed.units;
-        const theme = pickTransition(text, o.theme || "mixed", o.repetition || 0, o.lastTheme, o.lowPower, o.sec, o.mood);
+        const theme = resolveTheme(
+          pickTransition(text, o.theme || "mixed", o.repetition || 0, o.lastTheme, o.lowPower, o.region === false ? null : o.sec, o.mood, o.chorus),
+          text
+        );
         return {
           layout: "stream",
           units,
@@ -1270,7 +1303,10 @@ function compRing(words){
         }
       }
     }
-    const theme = pickTransition(text, o.theme || "mixed", base.rep, o.lastTheme, o.lowPower, o.sec, o.mood);
+    const theme = resolveTheme(
+      pickTransition(text, o.theme || "mixed", base.rep, o.lastTheme, o.lowPower, o.region === false ? null : o.sec, o.mood, o.chorus),
+      text
+    );
     if (region.x || region.y) {
       const ox = baseW * region.x;
       const oy = baseH * region.y;
@@ -1289,11 +1325,11 @@ function compRing(words){
       case "slam":
         return { x: u.x + (i % 2 ? 1 : -1) * X * 0.7, y: u.y, r: u.r || 0, s: 1 };
       case "drop":
-        return { x: u.x, y: -Y * 0.45, r: (u.r || 0) + rnd(-8, 8), s: 1 };
+        return { x: u.x, y: -Y * 0.45, r: (u.r || 0) + trnd(-8, 8), s: 1 };
       case "zoom":
         return { x: u.x, y: u.y, r: u.r || 0, s: 3.2 };
       case "spin":
-        return { x: u.x, y: u.y, r: (u.r || 0) + pick([-1, 1]) * 160, s: 0.15 };
+        return { x: u.x, y: u.y, r: (u.r || 0) + tpick([-1, 1]) * 160, s: 0.15 };
       case "fade":
         return { x: u.x, y: u.y + Y * 0.03, r: u.r || 0, s: 1.04 };
       case "wipe":
@@ -1305,7 +1341,7 @@ function compRing(words){
       case "collide":
         return { x: u.x, y: u.y, r: u.r || 0, s: 1 };
       case "gravity":
-        return { x: u.x + rnd(-X * 0.03, X * 0.03), y: -Y * 0.45 - i * Y * 0.08, r: (u.r || 0) + rnd(-14, 14), s: 1 };
+        return { x: u.x + trnd(-X * 0.03, X * 0.03), y: -Y * 0.45 - i * Y * 0.08, r: (u.r || 0) + trnd(-14, 14), s: 1 };
       case "flip":
         return { x: u.x, y: u.y, r: u.r || 0, s: 1, ex: "rotateX(-100deg)", id: "rotateX(0deg)" };
       case "swing":
@@ -1319,16 +1355,16 @@ function compRing(words){
       case "skew":
         return { x: u.x, y: u.y + Y * 0.25, r: u.r || 0, s: 1, ex: "skewX(-38deg)", id: "skewX(0deg)" };
       case "fly": {
-        const a = RR() * Math.PI * 2;
+        const a = Math.random() * Math.PI * 2;
         const d = Math.max(X, Y) * 0.8;
-        return { x: u.x + Math.cos(a) * d, y: u.y + Math.sin(a) * d, r: (u.r || 0) + rnd(-120, 120), s: 0.6 };
+        return { x: u.x + Math.cos(a) * d, y: u.y + Math.sin(a) * d, r: (u.r || 0) + trnd(-120, 120), s: 0.6 };
       }
       case "orbit": {
         const cx = X / 2;
         const cy = Y / 2;
         const dx = u.x - cx;
         const dy = u.y - cy;
-        const a = pick([-1, 1]) * 1.4;
+        const a = tpick([-1, 1]) * 1.4;
         const c = Math.cos(a);
         const sn = Math.sin(a);
         return { x: cx + dx * c - dy * sn, y: cy + dx * sn + dy * c, r: (u.r || 0) + a * 57, s: 0.5 };
@@ -1343,6 +1379,62 @@ function compRing(words){
         return { x: u.x, y: u.y, r: u.r || 0, s: 1, letters: true };
       default:
         return { x: u.x, y: u.y, r: u.r || 0, s: 1 };
+    }
+  }
+
+  // Whole-line exit transform from the original THEMES[theme].out handlers.
+  // drop/gravity/collide are per-unit animations and are handled by the player.
+  function transitionOut(theme, w, h) {
+    const X = w || W;
+    const Y = h || H;
+    switch (theme) {
+      case "drop":
+      case "gravity":
+      case "collide":
+        return "";
+      case "slam":
+        return `translateX(${tpick([-1, 1]) * X * 0.6}px) skewX(${trnd(-20, 20)}deg)`;
+      case "zoom":
+        return "scale(2.2)";
+      case "spin":
+        return `rotate(${tpick([-1, 1]) * 30}deg) scale(.2)`;
+      case "fade":
+        return `translateY(${-Y * 0.03}px)`;
+      case "wipe":
+        return `translateX(${X * 0.15}px)`;
+      case "rise":
+        return `translateY(${-Y * 0.3}px)`;
+      case "pop":
+        return "scale(.6)";
+      case "flip":
+        return "perspective(1600px) rotateX(85deg)";
+      case "swing":
+        return "perspective(1600px) rotateY(-80deg)";
+      case "stretch":
+        return `translateX(${X * 0.2}px) scale(3,.3)`;
+      case "squash":
+        return "scale(1.3,0)";
+      case "rubber":
+        return "scale(.1,1.6)";
+      case "skew":
+        return `translateY(${-Y * 0.2}px) skewX(35deg)`;
+      case "fly": {
+        const a = Math.random() * Math.PI * 2;
+        return `translate(${Math.cos(a) * X * 0.6}px,${Math.sin(a) * Y * 0.6}px) rotate(${trnd(-60, 60)}deg)`;
+      }
+      case "orbit":
+        return `rotate(${tpick([-1, 1]) * 45}deg) scale(.4)`;
+      case "split":
+        return "scale(1,.02)";
+      case "iris":
+        return "scale(.85)";
+      case "cascade":
+        return `translateY(${Y * 0.25}px)`;
+      case "wave":
+        return `translateY(${-Y * 0.2}px)`;
+      default:
+        // Original fallback is THEMES.slam.
+        return `translateX(${tpick([-1, 1]) * X * 0.6}px) skewX(${trnd(-20, 20)}deg)`;
     }
   }
 
@@ -1484,6 +1576,10 @@ function compRing(words){
     sceneFor,
     sceneRegion,
     transitionIn,
+    transitionOut,
+    pickTransition,
+    resolveTheme,
+    fastFactor,
     tokenize,
     measure: fallbackMeasure,
     wordTimes,

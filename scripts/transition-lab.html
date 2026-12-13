@@ -1,0 +1,161 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>LyricalCinema transition lab</title>
+  <link rel="stylesheet" href="../src/lyrical-cinema.css">
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; background: #050507; overflow: hidden; }
+    #host { position: fixed; inset: 0; }
+  </style>
+</head>
+<body>
+  <div id="host"></div>
+  <script src="../src/lyrics-cinema-core.js"></script>
+  <script src="../src/lyrical-cinema.js"></script>
+  <script>
+    // Manual/automated transition acceptance harness. Serve the repo root:
+    //   npx serve . --listen 1431
+    // Open e.g. #theme=drop&pos=0&wait=500&exit=3000&exitWait=300
+    // `exit` seeks to the next line and leaves `exitWait` ms for the outgoing
+    // theme; the data-result JSON is written for CDP/headless assertions.
+    const params = new URLSearchParams(location.hash.slice(1) || location.search);
+    const theme = params.get("theme") || "mixed";
+    const pos = Number(params.get("pos") || 0);
+    const wait = Number(params.get("wait") || 550);
+    const exitPos = params.has("exit") ? Number(params.get("exit")) : null;
+    const exitWait = Number(params.get("exitWait") || 320);
+    window.onerror = (msg, src, line, col, err) => {
+      document.body.dataset.error = `${msg} @ ${src}:${line}:${col} ${err && err.stack ? err.stack : ""}`;
+    };
+    window.addEventListener("unhandledrejection", (ev) => {
+      document.body.dataset.error = `rejection: ${ev.reason && (ev.reason.stack || ev.reason.message || ev.reason)}`;
+    });
+    window.LyricsUtil = { trackKey: (t) => `${t.title}|${t.artist}|${t.album}|${t.duration_ms}` };
+    const lines = [
+      { t_ms: 0, text: "hold the line tonight" },
+      { t_ms: 3000, text: "watch the whole world collide" },
+      { t_ms: 6000, text: "then everything settles down" },
+      { t_ms: 9000, text: "hold the line again" },
+    ];
+    const state = {
+      apps: {
+        lyricalCinema: {
+          settings: {
+            transition: theme,
+            layout: "hero",
+            chaos: 0,
+            camera: "off",
+            choreo: false,
+            carry: false,
+            mood: false,
+            showInfo: false,
+            glow: false,
+            dim: 0,
+            reactivity: 0,
+            reduceMotion: "off",
+            fpsCap: 60,
+          },
+          hiddenSongs: {},
+        },
+      },
+      lyricsOffsets: {},
+    };
+    const native = {
+      mediaNowPlaying: async () => ({
+        title: "Transition Lab",
+        artist: "Test",
+        album: "",
+        duration_ms: 30000,
+        position_ms: 0,
+        playing: true,
+        art: "",
+        accent: "#ff4d6e",
+        secondary: "#ffd6a5",
+      }),
+      lyricsGet: async () => ({ synced: lines }),
+      mediaCoverLookup: async () => null,
+      spotifyCoverPalette: async () => null,
+      lyricsImportLocal: async () => null,
+      cinemaAudioStart: async () => {},
+      cinemaAudioStop: async () => {},
+    };
+    const ctx = {
+      state,
+      native,
+      setImmersive() {},
+      subscribePlayback() {},
+      addTimer() {},
+      clearBodyTimers() {},
+      saveState() {},
+      escapeHtml: (s) => String(s),
+    };
+    window.LostBoardApps.lyricalCinema.mount(document.getElementById("host"), ctx);
+    let attempts = 0;
+    const start = () => {
+      const d = window.__lyricalCinemaDebug;
+      if (!d) {
+        if (attempts++ > 120) {
+          document.body.dataset.error = "debug hook missing";
+          return;
+        }
+        return setTimeout(start, 30);
+      }
+      // Let the shell's initial resize settle before pinning the test line.
+      setTimeout(() => {
+        d.freeze(true);
+        d.setLyrics({ synced: window.LyricsCinemaCore.prepLines(lines, 30000) });
+        d.setTheme(theme);
+        d.setTrack({
+          title: "Transition Lab",
+          artist: "Test",
+          album: "",
+          duration_ms: 30000,
+          position_ms: pos,
+          playing: true,
+          art: "",
+          accent: "#ff4d6e",
+          secondary: "#ffd6a5",
+        });
+        const capture = () => {
+          const lineStates = [...document.querySelectorAll(".lc-line")].map((line) => {
+            const cs = getComputedStyle(line);
+            return {
+              className: line.className,
+              inlineTransform: line.style.transform,
+              inlineOpacity: line.style.opacity,
+              transform: cs.transform,
+              opacity: cs.opacity,
+              units: line.querySelectorAll(".lc-unit").length,
+            };
+          });
+          const unitStates = [...document.querySelectorAll(".lc-unit")].map((el) => {
+            const cs = getComputedStyle(el);
+            return {
+              className: el.className,
+              transform: cs.transform,
+              translate: cs.translate,
+              rotate: cs.rotate,
+              scale: cs.scale,
+              opacity: cs.opacity,
+              clipPath: cs.clipPath,
+            };
+          });
+          const result = { theme, pos, exitPos, state: d.state(), inspect: d.inspect(), lines: lineStates, units: unitStates };
+          document.body.dataset.result = JSON.stringify(result);
+        };
+        d.setPosition(pos);
+        if (exitPos == null) {
+          setTimeout(capture, wait);
+        } else {
+          setTimeout(() => {
+            d.setPosition(exitPos);
+            setTimeout(capture, exitWait);
+          }, wait);
+        }
+      }, 1200);
+    };
+    start();
+  </script>
+</body>
+</html>

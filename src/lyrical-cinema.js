@@ -13,6 +13,7 @@
 
   const APPS = (window.LostBoardApps = window.LostBoardApps || {});
   const Core = window.LyricsCinemaCore;
+  const RTL = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
 
   const DEFAULTS = {
     layout: "auto",
@@ -204,6 +205,7 @@
       let lineIndex = -2;
       let lineEl = null;
       let lineTheme = "fade";
+      let lastPickedTheme = "";
       let lineStartAt = 0;
       let units = [];
       let wordSpans = [];
@@ -222,6 +224,9 @@
       let changeCount = 0;
       let lastBuildAt = 0;
       let lineDur = 3;
+      let lineFast = 1;
+      let lineBox = null;
+      let lineFlashed = false;
       let lineText = "";
       let lineRep = 0;
       let camBase = { tx: 0, ty: 0, scale: 1 };
@@ -819,22 +824,30 @@
       }
 
 
-      function fallOut(el, stagger, W, H) {
+      // Port of the original fallOut(): the unit's layout transform is kept and
+      // the individual translate/rotate properties carry the fall, exactly like
+      // the wallpaper. Rectangles are viewport-based, so camera scaling is included.
+      function fallOut(el, stagger, exitFast) {
         const nodes = [...el.querySelectorAll(".lc-unit")];
+        const vh = window.innerHeight || stage.clientHeight || 1;
+        const f = exitFast || 1;
+        let k = 0;
         let end = 0;
-        nodes.forEach((node, i) => {
-          const left = parseFloat(node.style.left) || 0;
-          const top = parseFloat(node.style.top) || 0;
-          const dist = H - top + 80;
-          const dur = Math.round(650 + 520 * Math.min(1.6, dist / Math.max(1, H)));
-          const delay = i * stagger;
+        for (const node of nodes) {
+          if (node.style.visibility === "hidden") continue;
+          const r = node.getBoundingClientRect();
+          if (!r.height) continue;
+          const dist = vh - r.top + r.height * 0.15 + 60;
+          const dur = Math.round((650 + 520 * Math.min(1.6, dist / vh)) * f);
+          const delay = Math.round(k++ * stagger * f);
           try {
             node.animate(
               [
-                { transform: node.style.transform || "none", opacity: 1 },
+                { translate: "0 0", rotate: "0deg", opacity: 1 },
                 { opacity: 1, offset: 0.35 },
                 {
-                  transform: `translate(${(left % 2 ? 1 : -1) * (30 + (left % 50))}px, ${dist}px) rotate(${left % 2 ? 24 : -24}deg)`,
+                  translate: `${(Math.random() * 2 - 1) * r.width * 0.15}px ${dist}px`,
+                  rotate: `${(Math.random() * 2 - 1) * 28}deg`,
                   opacity: 0,
                 },
               ],
@@ -844,113 +857,91 @@
             node.style.opacity = "0";
           }
           end = Math.max(end, delay + dur);
-        });
+        }
         return end;
       }
 
-      function exitLine(el, theme, W, H, fast) {
+      function retireGroup(el, exitMs) {
+        setTimeout(() => {
+          try {
+            el.style.transition = "opacity .45s ease";
+            el.style.opacity = "0";
+          } catch {}
+          setTimeout(() => {
+            try {
+              el.remove();
+            } catch {}
+          }, 500);
+        }, Math.max(700, (exitMs || 0) + 60));
+      }
+
+      // Port of the original retire(): normal themes move the whole exit wrapper,
+      // drop/gravity fall each unit out, and collide throws each unit outwards.
+      function exitLine(el, theme, W, H, fast, recs, box) {
         if (!el) return;
+        const X = box && box.w ? box.w : W;
+        const Y = box && box.h ? box.h : H;
+        const exitFast = fast && fast < 1 ? Math.max(0.35, fast * 0.8) : 1;
         const nodes = [...el.querySelectorAll(".lc-unit")];
-        const EXIT_MS = {
-          slam: 620, drop: 900, zoom: 620, spin: 750, fade: 900, wipe: 600, rise: 600, pop: 500,
-          collide: 620, gravity: 950, flip: 700, swing: 700, stretch: 600, squash: 550, rubber: 700,
-          skew: 650, fly: 850, orbit: 850, split: 600, iris: 650, cascade: 650, wave: 650,
-        };
-        const dur = Math.round((EXIT_MS[theme] || 600) * (fast || 1));
+        el.style.transition = "";
+        el.style.rotate = "";
+
         if (theme === "drop" || theme === "gravity") {
-          const end = fallOut(el, theme === "drop" ? 30 : 55, W, H);
-          setTimeout(() => el.remove(), end + 80);
+          const end = fallOut(el, theme === "drop" ? 30 : 55, exitFast);
+          if (fast < 1) {
+            el.style.transition = `opacity ${(0.45 * fast + 0.25).toFixed(2)}s ease ${(0.1 * fast).toFixed(2)}s`;
+            el.style.opacity = "0";
+          }
+          retireGroup(el, end);
           return;
         }
-        nodes.forEach((node, i) => {
-          const left = parseFloat(node.style.left) || 0;
-          const top = parseFloat(node.style.top) || 0;
-          let out = "translateY(-3vh)";
-          switch (theme) {
-            case "slam":
-              out = `translateX(${(left < W / 2 ? -1 : 1) * W * 0.6}px) skewX(${left % 2 ? -20 : 20}deg)`;
-              break;
-            case "drop":
-            case "gravity":
-              out = `translateY(${H + 120}px) rotate(${left % 2 ? 24 : -24}deg)`;
-              break;
-            case "zoom":
-              out = "scale(2.2)";
-              break;
-            case "spin":
-              out = `rotate(${left % 2 ? 30 : -30}deg) scale(.2)`;
-              break;
-            case "fade":
-              out = "translateY(-3vh)";
-              break;
-            case "wipe":
-              out = `translateX(${W * 0.15}px)`;
-              break;
-            case "rise":
-              out = `translateY(${-H * 0.3}px)`;
-              break;
-            case "pop":
-              out = "scale(.6)";
-              break;
-            case "collide": {
-              const dx = left - W / 2;
-              const dy = top - H / 2;
-              const d = Math.hypot(dx, dy) || 1;
-              out = `translate(${(dx / d) * W * 0.35}px, ${(dy / d) * H * 0.35}px) scale(1.6)`;
-              break;
+
+        if (theme === "collide") {
+          const dur = Math.round(520 * exitFast);
+          const geo = new Map((recs || []).filter((r) => r && r.el).map((r) => [r.el, r.geo]));
+          const cx = (box ? box.x : 0) + X / 2;
+          const cy = (box ? box.y : 0) + Y / 2;
+          for (const node of nodes) {
+            if (node.style.visibility === "hidden") continue;
+            const g = geo.get(node);
+            if (!g) continue;
+            // The original reads the unit's layout translate; geo is that same
+            // scene-space centre, unaffected by the camera wrapper.
+            const dx = g.x - cx;
+            const dy = g.y - cy;
+            const d = Math.hypot(dx, dy) || 1;
+            try {
+              node.animate(
+                [
+                  { translate: "0 0", scale: 1, opacity: 1 },
+                  {
+                    translate: `${((dx / d) * X * 0.35).toFixed(1)}px ${((dy / d) * Y * 0.35).toFixed(1)}px`,
+                    scale: 1.6,
+                    opacity: 0,
+                  },
+                ],
+                { duration: dur, easing: "cubic-bezier(.1,.7,.3,1)", fill: "forwards" }
+              );
+            } catch {
+              node.style.opacity = "0";
             }
-            case "flip":
-              out = "perspective(1600px) rotateX(85deg)";
-              break;
-            case "swing":
-              out = "perspective(1600px) rotateY(-80deg)";
-              break;
-            case "stretch":
-              out = `translateX(${W * 0.2}px) scale(3, .3)`;
-              break;
-            case "squash":
-              out = "scale(1.3, 0)";
-              break;
-            case "rubber":
-              out = "scale(.1, 1.6)";
-              break;
-            case "skew":
-              out = `translateY(${-H * 0.2}px) skewX(35deg)`;
-              break;
-            case "fly":
-              out = `translate(${(left < W / 2 ? 1 : -1) * W * 0.6}px, ${(top < H / 2 ? 1 : -1) * H * 0.6}px) rotate(${left % 2 ? 60 : -60}deg)`;
-              break;
-            case "orbit":
-              out = `rotate(${left % 2 ? 45 : -45}deg) scale(.4)`;
-              break;
-            case "split":
-              out = "scale(1, .02)";
-              break;
-            case "iris":
-              out = "scale(.85)";
-              break;
-            case "cascade":
-              out = `translateY(${H * 0.25}px)`;
-              break;
-            case "wave":
-              out = `translateY(${-H * 0.2}px)`;
-              break;
-            default:
-              break;
           }
-          try {
-            node.animate(
-              [
-                { transform: node.style.transform || "none", opacity: node.style.opacity || "1" },
-                { transform: out, opacity: 0 },
-              ],
-              { duration: dur, delay: i * 8, easing: "cubic-bezier(.5,0,.85,.4)", fill: "forwards" }
-            );
-          } catch {
-            node.style.opacity = "0";
-          }
-        });
-        setTimeout(() => el.remove(), dur + nodes.length * 8 + 100);
+          retireGroup(el, 0);
+          return;
+        }
+
+        // The wrapper itself carries the original .exit transition.
+        el.style.transition = "";
+        el.style.rotate = "";
+        el.style.transformOrigin = box
+          ? `${(box.x + box.w / 2).toFixed(1)}px ${(box.y + box.h / 2).toFixed(1)}px`
+          : "";
+        el.classList.add("lc-exit");
+        void el.offsetWidth;
+        if (fast < 1) el.style.transitionDuration = `${(0.4 * fast).toFixed(2)}s`;
+        el.style.transform = CoreRef.transitionOut(theme, X, Y) || "translateY(-3%)";
+        el.style.opacity = "0";
+        retireGroup(el, 0);
       }
 
       function camOn() {
@@ -1734,41 +1725,55 @@
         const W = stage.clientWidth || window.innerWidth;
         const H = stage.clientHeight || window.innerHeight;
         const old = lineEl;
-        if (old) exitLine(old, lineTheme, W, H, 1);
+        const oldUnits = units;
+        const oldBox = lineBox;
+        const oldFast = lineFast;
+        if (old) exitLine(old, lineTheme, W, H, oldFast, oldUnits, oldBox);
         clearStream(0.2);
         clearCanvas(0.2);
         CoreRef.resetStream?.();
         lineEl = document.createElement("div");
         lineEl.className = "lc-line lc-break-line";
+        lineEl.style.transformOrigin = `${W / 2}px ${H / 2}px`;
+        lineBox = { x: 0, y: 0, w: W, h: H };
         units = [];
         wordSpans = [];
         lastHot = null;
         lineText = "";
         lineTheme = "fade";
+        const breakFast = CoreRef.fastFactor(0, s.mood !== false, mood.bpm, mood.now);
+        lineFast = breakFast;
         currentSec = null;
         lineCamMode = "off";
         const title = (track && track.title) || "♪";
         const artist = (track && track.artist) || "";
         const addUnit = (text, font, fs, x, y, mods, op) => {
           const el = document.createElement("div");
-          el.className = ["lc-unit", `lc-${font}`, ...mods.map((m) => `lc-${m}`)].join(" ");
+          el.className = ["lc-unit", `lc-${font}`, "lc-theme-fade", ...mods.map((m) => `lc-${m}`)].join(" ");
           el.textContent = text;
           el.style.left = `${x}px`;
           el.style.top = `${y}px`;
           el.style.fontSize = `${fs}px`;
+          if (breakFast < 1) {
+            el.style.transitionDuration = `${(0.7 * breakFast).toFixed(2)}s`;
+            el.style.transitionDelay = "0s";
+            el.style.animationDuration = `${(0.45 * breakFast).toFixed(2)}s`;
+          } else if (breakFast > 1.02) {
+            el.style.transitionDuration = `${(0.9 * breakFast).toFixed(2)}s`;
+          }
           const final = "translate(-50%, -50%) rotate(0deg) scale(1)";
-          el.style.transform = final;
-          el.style.opacity = String(op);
-          el.classList.add("is-in");
+          const start = `translate(0px, ${(H * 0.03).toFixed(1)}px) translate(-50%, -50%) rotate(0deg) scale(1.04)`;
+          el.style.transform = start;
+          el.style.opacity = "0";
           lineEl.appendChild(el);
           units.push({
             el,
             at: -1e9,
             final,
-            start: final,
+            start,
             theme: "fade",
             op,
-            on: true,
+            on: false,
             lead: 0,
             key: "",
             geo: { x, y, r: 0, fs },
@@ -1784,6 +1789,7 @@
           addUnit(artist, "f-mono", afs, W / 2, H * 0.48 + th / 2 + afs * 1.6, [], 0.6);
         }
         cameraEl.appendChild(lineEl);
+        void lineEl.offsetWidth;
         lineIndex = index;
         camFollow = false;
         camTravel = null;
@@ -1863,6 +1869,7 @@
                 1.1),
           repetition: line.rep || 0,
           chorus: !!line.chorus,
+          lastTheme: lastPickedTheme,
           mood: s.mood === false ? null : mood.now,
           adlibOnly: !!line.adlibOnly,
           sec: line.sec || null,
@@ -1889,11 +1896,22 @@
             u.mods = "";
           }
         }
-        const theme = titleLine ? "fade" : composed.theme || "fade";
+        const outgoingBox = lineBox;
+        const outgoingFast = lineFast;
+        const theme =
+          RTL.test(text) && (composed.theme === "cascade" || composed.theme === "wave") ? "fade" : composed.theme || "fade";
+        if (!CoreRef.transitions.includes(s.transition)) lastPickedTheme = theme;
         lastLayout = composed.layout;
         const lineOut = Math.max(0, (next ? Number(next.t_ms) - lineStart : 3000) / 1000);
-        const fast = lineOut > 0 && lineOut < 2.4 ? Math.max(0.28, lineOut / 2.4) : 1;
+        const fast = CoreRef.fastFactor(lineOut, s.mood !== false, mood.bpm, mood.now);
         lineDur = lineOut || 3;
+        const region = composed.region || { x: 0, y: 0, w: 1, h: 1 };
+        lineBox = {
+          x: Number(region.x || 0) * W,
+          y: Number(region.y || 0) * H,
+          w: Number(region.w || 1) * W,
+          h: Number(region.h || 1) * H,
+        };
         const THEME_MS = {
           slam: 850, drop: 900, zoom: 700, spin: 1000, fade: 1400, wipe: 550, rise: 700, pop: 550,
           collide: 1000, gravity: 950, flip: 800, swing: 800, stretch: 600, squash: 500, rubber: 900,
@@ -1927,6 +1945,11 @@
             r.el.classList.add("is-in");
             r.el.style.transform = r.final;
             r.el.style.opacity = String(r.op);
+            if (r.theme === "wipe" || r.theme === "rise" || r.theme === "split") {
+              r.el.style.clipPath = "inset(-40% -12% -40% -12%)";
+            } else if (r.theme === "iris") {
+              r.el.style.clipPath = "circle(110% at 50% 50%)";
+            }
           }
           for (const w of oldWordSpans) {
             w.el.classList.remove("is-hot");
@@ -2003,14 +2026,7 @@
             }
           }
           if (!kept && !dove && outgoing) {
-            const adjacentGap = prev ? lineStart - Number(prev.t_ms || 0) : 99999;
-            if (adjacentGap < 1500) {
-              outgoing.style.transition = "opacity 0.12s ease";
-              outgoing.style.opacity = "0";
-              setTimeout(() => outgoing.remove(), 160);
-            } else {
-              exitLine(outgoing, lineTheme, W, H, fast);
-            }
+            exitLine(outgoing, lineTheme, W, H, outgoingFast, oldRecs, outgoingBox);
           }
           if (lineCamMode === "follow" && prevCamMode === "follow" && !gapBefore && lineDur > 0.8 && !kept && !dove) {
             camTravel = travelFor(Number(prev.t_ms || 0));
@@ -2019,10 +2035,12 @@
         lineTheme = theme;
         lineEl = document.createElement("div");
         lineEl.className = "lc-line";
+        lineEl.style.transformOrigin = `${(lineBox.x + lineBox.w / 2).toFixed(1)}px ${(lineBox.y + lineBox.h / 2).toFixed(1)}px`;
         units = [];
         wordSpans = [];
         lastHot = null;
         lineStartAt = times.length ? times[0] : lineStart;
+        lineFlashed = false;
 
         let unitIndex = 0;
         for (const u of composed.units) {
@@ -2031,11 +2049,24 @@
           unitEl.className = ["lc-unit", `lc-${u.font || "f-cond"}`, `lc-theme-${theme}`, ...mods.map((m) => `lc-${m}`)].join(" ");
           if (theme === "cascade") unitEl.classList.add("lc-cascade");
           if (theme === "wave") unitEl.classList.add("lc-wave");
+          if (theme === "collide" && !u.deco) unitEl.classList.add("lc-carried");
           unitEl.style.left = `${u.x}px`;
           unitEl.style.top = `${u.y}px`;
           unitEl.style.fontSize = `${u.fs}px`;
-          if (fast < 1) unitEl.style.transitionDuration = `${(0.7 * fast).toFixed(2)}s`;
-          const from = CoreRef.transitionIn(theme, u, unitIndex++, W, H);
+          if (fast < 1) {
+            unitEl.style.transitionDuration = `${(0.7 * fast).toFixed(2)}s`;
+            unitEl.style.transitionDelay = "0s";
+            unitEl.style.animationDuration = `${(0.45 * fast).toFixed(2)}s`;
+          } else if (fast > 1.02) {
+            unitEl.style.transitionDuration = `${(0.9 * fast).toFixed(2)}s`;
+          }
+          // The original runs theme geometry inside inScreen(scene), i.e. in the
+          // section region's coordinate space. Convert the absolute unit, then
+          // convert the returned start point back to stage coordinates.
+          const localU = Object.assign({}, u, { x: u.x - lineBox.x, y: u.y - lineBox.y });
+          const from = CoreRef.transitionIn(theme, localU, unitIndex++, lineBox.w, lineBox.h);
+          from.x += lineBox.x;
+          from.y += lineBox.y;
           const pre = from.ex ? "perspective(1600px) " : "";
           const post = from.ex ? ` ${from.ex}` : "";
           const final = `${pre}translate(-50%, -50%) rotate(${u.r || 0}deg) scale(1)${from.id ? ` ${from.id}` : ""}`;
@@ -2048,6 +2079,11 @@
           if (theme === "rise") unitEl.style.clipPath = "inset(100% 0 0 0)";
           if (theme === "split") unitEl.style.clipPath = "inset(0 50% 0 50%)";
           if (theme === "iris") unitEl.style.clipPath = "circle(0% at 50% 50%)";
+          if (theme === "wipe" || theme === "rise" || theme === "split" || theme === "iris") {
+            unitEl.addEventListener("transitionend", (ev) => {
+              if (ev.propertyName === "clip-path" && unitEl.classList.contains("is-in")) unitEl.style.clipPath = "none";
+            });
+          }
           let at = u.deco ? lineStartAt : Math.min(...u.ids.map((i) => times[i] ?? lineStart));
           const op = u.op == null ? 1 : u.op;
 
@@ -2067,6 +2103,7 @@
               }deg) scale(${scale})${post}`;
               unitEl.style.transform = start;
               unitEl.style.opacity = "1";
+              unitEl.style.clipPath = "none";
               unitEl.classList.remove(`lc-theme-${theme}`);
               unitEl.classList.add("lc-carry", "lc-carried");
               at = lineStartAt;
@@ -2126,12 +2163,47 @@
             on: false,
             lead: unitLead,
             key,
+            collide: theme === "collide" && !u.deco && !unitEl.classList.contains("lc-carried"),
             geo: { x: u.x, y: u.y, r: u.r || 0, fs: u.fs, theta: u.theta },
           });
         }
+        if (theme === "collide") {
+          // Original collide entrance: pair neighbours, fly in from outside the
+          // section, hit just past the midpoint, overshoot, then settle.
+          const C = units.filter((r) => r.collide);
+          const dur = Math.round(1000 * Math.max(0.45, fast));
+          C.forEach((r, k) => {
+            const mate = C[k ^ 1] || null;
+            const g0 = r.geo;
+            const mid = mate ? { x: (g0.x + mate.geo.x) / 2, y: (g0.y + mate.geo.y) / 2 } : { x: lineBox.x + lineBox.w / 2, y: g0.y };
+            const dir = Math.sign(g0.x - mid.x) || (k % 2 ? 1 : -1);
+            const atPoint = (x, y, rot, scale, extra) =>
+              `translate(${(x - g0.x).toFixed(1)}px, ${(y - g0.y).toFixed(1)}px) translate(-50%, -50%) rotate(${rot}deg) scale(${scale})${extra ? ` ${extra}` : ""}`;
+            const st = atPoint(mid.x + dir * lineBox.w * 0.75, mid.y + (g0.y - mid.y) * 0.3, g0.r, 1, "scale(1,1)");
+            const hit = atPoint(mid.x + dir * lineBox.w * 0.012, mid.y, g0.r, 0.55, "scale(.6,1.35)");
+            const over = atPoint(g0.x, g0.y, g0.r, 1.16, "scale(1.12,.9)");
+            const fin = atPoint(g0.x, g0.y, g0.r, 1, "scale(1,1)");
+            r.kf = [
+              { transform: st, offset: 0, easing: "cubic-bezier(.5,0,.9,.5)" },
+              { transform: hit, offset: 0.42, easing: "cubic-bezier(.1,.8,.3,1)" },
+              { transform: over, offset: 0.72, easing: "cubic-bezier(.3,0,.3,1)" },
+              { transform: fin, offset: 1 },
+            ];
+            r.kfDur = dur;
+            r.final = fin;
+            r.at = lineStartAt;
+            r.impact = { x: mid.x, y: mid.y, at: dur * 0.42 };
+            r.el.classList.add("lc-carried");
+            r.el.style.transform = st;
+          });
+        }
         cameraEl.appendChild(lineEl);
+        // Original build() forces a layout read here (`g.offsetWidth`) so the
+        // initial transform/clip/opacity are committed before units receive
+        // `.on`; without it entrance transitions can be skipped on line start.
+        void lineEl.offsetWidth;
         for (const u of units) {
-          u.lead = u.theme === "collide" ? 0.5 : entryLeadFor(u.el, unitLead);
+          u.lead = u.kf ? Math.min(0.5, (u.kfDur || 0) / 1000) : entryLeadFor(u.el, unitLead);
         }
         if (line.adlib) {
           const note = document.createElement("div");
@@ -2171,6 +2243,7 @@
           });
         }
         lineIndex = index;
+        lineFast = fast;
         applyCamera(W, H);
         applyDiveReveal();
         requestAnimationFrame(ensureCurrentVisible);
@@ -2262,6 +2335,8 @@
         units = [];
         wordSpans = [];
         lineIndex = -1;
+        lineFast = 1;
+        lineBox = null;
       }
 
       function updateFrame(now) {
@@ -2313,25 +2388,24 @@
           if (!u.on && pos + (u.lead || 0) >= u.at) {
             u.on = true;
             u.el.classList.add("is-in");
-            if (u.theme === "collide") {
+            if (u.kf) {
+              u.el.style.opacity = String(u.op);
               try {
-                const a = u.el.animate(
-                  [
-                    { transform: u.start, opacity: 0, offset: 0 },
-                    { transform: u.final, opacity: u.op, offset: 0.72 },
-                    { transform: `${u.final} scale(1.03)`, opacity: u.op, offset: 0.86 },
-                    { transform: u.final, opacity: u.op, offset: 1 },
-                  ],
-                  { duration: 1000, easing: "cubic-bezier(.1,.7,.3,1)", fill: "forwards" }
-                );
+                const a = u.el.animate(u.kf, { duration: u.kfDur, fill: "forwards" });
                 a.onfinish = () => {
                   u.el.style.transform = u.final;
                   u.el.style.opacity = String(u.op);
-                  try { a.cancel(); } catch {}
+                  try {
+                    a.cancel();
+                  } catch {}
                 };
               } catch {
                 u.el.style.transform = u.final;
                 u.el.style.opacity = String(u.op);
+              }
+              if (u.impact && !lineFlashed) {
+                lineFlashed = true;
+                setTimeout(() => impactFlash(u.impact.x, u.impact.y), u.impact.at);
               }
             } else {
               u.el.style.transform = u.final;
@@ -2745,6 +2819,32 @@
             u.el.animate(kf, { duration, easing: easing || "cubic-bezier(.2,.8,.3,1)" });
           } catch {}
         }
+      }
+
+      // Original collide impact: the accent light snaps to the meeting point and
+      // flashes, and every settled word gets a 1.05 -> 1 settle pulse.
+      function impactFlash(x, y) {
+        if (reduced || s.glow === false) return;
+        try {
+          glow.style.transition = "none";
+          glow.style.left = `${x.toFixed(1)}px`;
+          glow.style.top = `${y.toFixed(1)}px`;
+          void glow.offsetWidth;
+          glow.style.transition = "";
+          if (s.flashes !== false) {
+            glow.animate(
+              [
+                { opacity: 1, scale: 0.4 },
+                { opacity: Math.max(0.25, audioBaseGlow()), scale: 1.3 },
+              ],
+              { duration: 650, easing: "cubic-bezier(.1,.8,.3,1)" }
+            );
+            for (const u of units) {
+              if (!u.on || u.kf) continue;
+              u.el.animate([{ scale: 1.05 }, { scale: 1 }], { duration: 180 });
+            }
+          }
+        } catch {}
       }
 
       function pulseGlow(peak, duration, scale) {

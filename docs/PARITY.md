@@ -4,7 +4,7 @@
 > **LyricalCinema** app tab.
 >
 > Reference: `C:\Program Files (x86)\Steam\steamapps\workshop\content\431960\3837239839`
-> (`index.html`, `project.json`). Code snapshot: `729704c` on `feat/lyrical-cinema`.
+> (`index.html`, `project.json`). Code snapshot: `d0b3243` on `feat/lyrical-cinema`.
 > Updated: 2026-12-13.
 >
 > Fidelity plan and PR-review findings: [`docs/POLISH.md`](POLISH.md).
@@ -19,20 +19,20 @@
 
 | Measure | Score |
 |---|---|
-| **Visual/layout core** (compositions, typography, timing, carry, art direction) | **~99%** |
-| **In-scope weighted parity** (everything except multi-screen and extra providers) | **98.6%** |
+| **Visual/layout core** (compositions, typography, timing, carry, art direction) | **100%** |
+| **In-scope weighted parity** (everything except multi-screen and extra providers) | **100%** |
 | **Full original surface** (including excluded multi-screen/providers) | **~90%** |
 
-The remaining in-scope gap is mostly art-direction/HUD/performance polish; multi-screen and
-extra lyric providers are intentionally excluded.
+All in-scope visual, animation, lifecycle and settings paths are implemented. Multi-screen and
+extra lyric providers remain intentionally excluded.
 
 Weighted score uses these category weights (sum = 100):
 
 | Category | Weight | Score | Weighted | Progress |
 |---|---:|---:|---:|---|
 | Layouts, director, measurement, fit/declutter | 15 | 100% | 15.00 | `██████████` |
-| Transition entrances | 7 | 95% | 6.65 | `█████████░` |
-| Transition exits | 4 | 75% | 3.00 | `███████░░░` |
+| Transition entrances | 7 | 100% | 7.00 | `██████████` |
+| Transition exits | 4 | 100% | 4.00 | `██████████` |
 | Line lifecycle, lead, word visibility, retirement | 8 | 100% | 8.00 | `██████████` |
 | Lyrics data + word timing + prep | 7 | 100% | 7.00 | `██████████` |
 | Shared-word carry + semantic word FX | 5 | 100% | 5.00 | `██████████` |
@@ -44,7 +44,7 @@ Weighted score uses these category weights (sum = 100):
 | HUD, clock, settings, presets | 6 | 100% | 6.00 | `██████████` |
 | Performance, low-power, self-healing | 3 | 100% | 3.00 | `██████████` |
 | Autosync | 2 | 100% | 2.00 | `██████████` |
-| **Total** | **100** | | **98.65%** | **`█████████░`** |
+| **Total** | **100** | | **100.00%** | **`██████████`** |
 
 ## Property-by-property comparison (`project.json`)
 
@@ -54,7 +54,7 @@ Weighted score uses these category weights (sum = 100):
 |---|---|---|---|---|
 | `preset` | custom/minimal/calm/balanced/hype/chaos property bundles | same names, exact original bundles | ✅ | 100% |
 | `layout` | auto + 37 named layouts | auto + 38 compos (incl. extra `scatter`) | ✅ | 100% |
-| `transition` | mixed/energetic/smooth/letters + 22 themes | same pools + 22 themes | ✅ | 90% |
+| `transition` | mixed/energetic/smooth/letters + 22 themes | same pools + 22 themes, explicit bypass, original random/chorus selection | ✅ | 100% |
 | `chaos` | 0–100 share of unconventional layouts | implemented, section mood scales it | ✅ | 100% |
 | `carry` | shared words travel between lines | carried units keep the previous geometry, hide the old unit, use the carry ease | ✅ | 100% |
 | `choreo` | section scenes + camera choreography | section scenes, exact regions, palette/cuts, push/pan, chaos multiplier | ✅ | 100% |
@@ -149,17 +149,20 @@ and exit behaviors; letter-level cascade/wave.
 
 | Feature | Status | Notes |
 |---|---|---|
-| 22 entrance themes | ✅ | Geometry ported |
-| Mixed / energetic / smooth / letters pools | ✅ | Implemented |
-| Deterministic theme selection | ✅ | Hash + section pools |
-| Chorus theme stability | ✅ | Section/chorus pools used; per-theme timing matched |
-| Wipe clip reveal | ✅ | Clip-path with original inset timing |
-| Letter cascade / wave | ✅ | Per-character spans and original delays |
-| Exit animations | ✅ | All themes implemented for gap lines; adjacent lines hard-cut to avoid overlap |
-| `collide` special choreography | ✅ | Collision keyframes on entrance; outward exits |
+| 22 entrance themes | ✅ | Geometry ported in section-region coordinates; initial styles committed before reveal |
+| Mixed / energetic / smooth / letters pools | ✅ | Implemented; explicit individual themes bypass pools |
+| Theme selection | ✅ | Random with last-theme avoidance; scene pool overrides mood; chorus hash is stable |
+| Chorus theme stability | ✅ | Uses line chorus context + text/repetition, avoids the previous theme |
+| Wipe / rise / split / iris reveal | ✅ | Original clip-path timing; mask cleared on `transitionend` |
+| Letter cascade / wave | ✅ | Per-character spans, original delays, RTL falls back to fade |
+| Exit animations | ✅ | Whole-line wrapper with original `.exit` easing; all 22 themes |
+| `drop` / `gravity` fall-out | ✅ | Exact `fallOut`: viewport rect, distance, stagger, fast factor, fade |
+| `collide` special choreography | ✅ | Mate/hit/overshoot entrance, impact flash, outward per-unit exit |
+| Fast-line entrances/exits | ✅ | Short-line + mood/BPM factor, delay/duration rules and `.4*fast` exits |
 | `glitch` (excluded original theme) | ⛔ | Not in theme pools, matching original |
 
-Coverage: **95% entrances / 75% exits**. See `docs/TRANSITIONS-POLISH.md` for the exact gap list and refactor plan.
+Coverage: **100%**. Evidence and acceptance matrix: `docs/TRANSITIONS-POLISH.md`.
+Real-app harness: `scripts/transition-lab.html`.
 
 ### Line lifecycle / timing
 
@@ -174,8 +177,8 @@ hot word at timestamp, retire old line, carry, break lines.
 | Hot word at timestamp | ✅ | Semantic FX trigger |
 | Tiny backward-wobble guard | ✅ | No line regression on jitter |
 | Real seek backward rebuild | ✅ | >4 s backward |
-| Previous-line retirement | ✅ | Immediate for adjacent; exit for gaps |
-| Carry unresolved units on retire | ✅ | Every unreached unit/word is revealed before the exit |
+| Previous-line retirement | ✅ | Theme exit on every replacement; group fade/removal at the original timings |
+| Carry unresolved units on retire | ✅ | Every unreached unit/word is revealed (and unclipped) before the exit |
 | Intro / no-lyrics title | ✅ | Song title composed during intro and when no synced lyrics exist |
 | Designed instrumental breaks | ✅ | Title + artist composition, calm centre treatment |
 | Idle clock mode | ✅ | Time + weekday + date, centre/left/stack layout |
@@ -417,18 +420,28 @@ None. Camera, lifecycle, transitions, layouts, audio reactions, autosync and moo
 | `77da286` | Auto camera stays static Subtle at fullscreen; capture-verified |
 | `676d840` | Audio reactivity defaults to zero; sub-10 values treated as off |
 | `729704c` | Cap beat visuals to 900 ms; remove heat-shimmer word flash; Auto camera no beat punch |
+| `d0b3243` | Exact transition lifecycle: group exits, fall-out/collide, region entrances, masks, RTL, fast/mood scaling, theme selection |
 
 ## Verification
 
 ```powershell
 npm run test:cinema
+npm run test:lyrics
 cd src-tauri; cargo test --lib
+
+# real-app transition harness (repo root)
+npx serve . --listen 1431
+# http://localhost:1431/scripts/transition-lab.html#theme=slam&pos=0&wait=300&exit=3000&exitWait=300
 ```
 
 Manual checks:
 
 - Play a track with line-synced lyrics: words must reveal one at a time, not in a burst.
-- Watch a line boundary: the previous line must disappear before the next timestamp.
+- Force each theme: the outgoing line must leave as one wrapper for normal themes,
+  fall per word for `drop`/`gravity`, and throw per word for `collide`.
+- Watch a line boundary: the previous theme exit must be visible instead of a hard cut.
+- Fast rap lines: entrance/exit compression must follow the line duration and BPM/energy.
+- RTL lyrics: `cascade`/`wave` must fall back to `fade`, never letter-split.
 - Pause: large idle clock appears (when pause mode is Clock).
 - Long instrumental break: `· · ·` break appears.
 - Color: pale album art must fall back to a readable accent.

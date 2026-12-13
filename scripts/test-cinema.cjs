@@ -120,6 +120,70 @@ const heroUnit = forced.units[0];
 const ent = Core.transitionIn("zoom", heroUnit, 0, 1600, 900);
 assert.ok(ent.s > 1);
 
+// every explicit theme really bypasses the pools (regression: the old guard
+// checked THEME_SETS, which only contains group names)
+for (const name of Core.transitions) {
+  assert.strictEqual(Core.pickTransition("any line", name, 0, "fade", false, null, 0.5, false), name, name);
+}
+assert.strictEqual(Core.transitions.length, 22);
+
+// chorus shots are stable and never repeat the immediately previous theme
+const chorusA = Core.pickTransition("Same chorus line", "mixed", 2, "fade", false, { type: "chorus" }, 0.1, true);
+const chorusB = Core.pickTransition("Same chorus line", "mixed", 2, "fade", false, { type: "chorus" }, 0.9, true);
+assert.strictEqual(chorusA, chorusB);
+assert.notStrictEqual(chorusA, "fade");
+assert.ok(Core.pickTransition("line", "mixed", 0, "fade", false, { type: "chorus" }, 0.1, true) !== "fade");
+
+// scene pools override mood pools, exactly like the original order
+const versePick = Core.pickTransition("line", "mixed", 0, null, false, { type: "verse" }, 0.1, false);
+assert.ok(["fade", "rise", "wipe", "slam", "skew", "fly"].includes(versePick), versePick);
+
+// RTL text never runs the letter-split themes
+assert.strictEqual(Core.composeLine("مرحبا بالعالم", { ...opts, theme: "cascade" }).theme, "fade");
+assert.strictEqual(Core.composeLine("שלום עולם", { ...opts, theme: "wave" }).theme, "fade");
+
+// whole-line exit transforms match the original THEMES.out handlers
+assert.strictEqual(Core.transitionOut("fade", 1000, 500), "translateY(-15px)");
+assert.strictEqual(Core.transitionOut("wipe", 1000, 500), "translateX(150px)");
+assert.strictEqual(Core.transitionOut("rise", 1000, 500), "translateY(-150px)");
+assert.strictEqual(Core.transitionOut("skew", 1000, 500), "translateY(-100px) skewX(35deg)");
+assert.strictEqual(Core.transitionOut("cascade", 1000, 500), "translateY(125px)");
+assert.strictEqual(Core.transitionOut("wave", 1000, 500), "translateY(-100px)");
+assert.strictEqual(Core.transitionOut("zoom", 1000, 500), "scale(2.2)");
+assert.strictEqual(Core.transitionOut("split", 1000, 500), "scale(1,.02)");
+assert.strictEqual(Core.transitionOut("iris", 1000, 500), "scale(.85)");
+for (const name of ["drop", "gravity", "collide"]) assert.strictEqual(Core.transitionOut(name, 1000, 500), "");
+for (const name of Core.transitions) {
+  if (name === "drop" || name === "gravity" || name === "collide") continue;
+  const out = Core.transitionOut(name, 1000, 500);
+  assert.ok(out && /[a-z(]/i.test(out), `${name} exit ${out}`);
+  assert.ok(!/NaN|undefined/.test(out), `${name} exit ${out}`);
+}
+
+// regional entrances are expressed in region space (orbit centres on the region)
+const orbit = Core.transitionIn("orbit", { x: 100, y: 50 }, 0, 300, 200);
+assert.ok(Number.isFinite(orbit.x) && Number.isFinite(orbit.y));
+assert.ok(orbit.r !== 0 && orbit.s < 1);
+
+// every theme returns valid entrance geometry in region space
+for (const name of Core.transitions) {
+  const e = Core.transitionIn(name, { x: 120, y: 80, r: 7 }, 1, 640, 360);
+  assert.ok(Number.isFinite(e.x) && Number.isFinite(e.y), `${name} entrance position`);
+  assert.ok(Number.isFinite(e.r) && Number.isFinite(e.s), `${name} entrance rotation/scale`);
+  if (name === "cascade" || name === "wave") assert.ok(e.letters, `${name} letters`);
+}
+
+// fast-line factor: short line + BPM/energy multiplier, capped at 1.35
+assert.ok(Math.abs(Core.fastFactor(2.4, false, 0, 0.5) - 1) < 1e-9);
+assert.ok(Math.abs(Core.fastFactor(1.2, false, 0, 0.5) - 0.5) < 1e-9);
+assert.ok(Math.abs(Core.fastFactor(0.5, false, 0, 0.5) - 0.28) < 1e-9);
+assert.ok(Math.abs(Core.fastFactor(3, true, 150, 0.5) - 0.82) < 1e-9);
+assert.ok(Math.abs(Core.fastFactor(3, true, 60, 0.5) - 1.25) < 1e-9);
+assert.ok(Math.abs(Core.fastFactor(3, true, 60, 0.9) - 1.1) < 1e-9);
+assert.ok(Math.abs(Core.fastFactor(1, true, 60, 0.2) - (1 / 2.4) * 1.25 * 1.15) < 1e-9);
+assert.ok(Math.abs(Core.fastFactor(0.2, true, 60, 0.2) - 0.28 * 1.25 * 1.15) < 1e-9);
+assert.ok(Math.abs(Core.fastFactor(2.3, true, 60, 0.2) - 1.35) < 1e-9);
+
 // autosync: median offset with confidence gate
 const syncLines = Array.from({ length: 10 }, (_, i) => ({ t_ms: i * 5000 + 5000, text: "line " + i }));
 const syncOnsets = syncLines.map((l) => ({ t: l.t_ms / 1000 - 0.1, s: 1 }));
