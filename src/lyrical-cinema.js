@@ -1530,7 +1530,8 @@
             camFollow = false;
             camRevealAt = 0;
             camRevealed = false;
-            setCamera(0, 0, 1, true);
+            arrangeCanvas({ ...camBase }, { tx: 0, ty: 0, scale: 1 }, W, H);
+            setCamera(0, 0, 1, false, 220);
             return;
           }
           const prevCam = { ...camBase };
@@ -1539,7 +1540,8 @@
             camFollow = false;
             camRevealAt = 0;
             camRevealed = false;
-            setCamera(0, 0, 1, true);
+            arrangeCanvas(prevCam, { tx: 0, ty: 0, scale: 1 }, W, H);
+            setCamera(0, 0, 1, false, 220);
             return;
           }
           const fl = firstLastGeo();
@@ -1597,7 +1599,8 @@
               ? lineBox.y + lineBox.h * aim[1] - fl.first.y
               : lineBox.y + lineBox.h * aim[1] - (box ? box.cy : 0);
           camFollow = true;
-          setCamera(tx, ty, 1, !streamLive.length, 650);
+          const fresh = !streamLive.length && Math.abs(camBase.tx) < 1 && Math.abs(camBase.ty) < 1 && Math.abs(camBase.scale - 1) < 0.01;
+          setCamera(tx, ty, 1, fresh, fresh ? 1 : 650);
           clearTimeout(streamPruneTimer);
           streamPruneTimer = setTimeout(pruneStream, 700);
           return;
