@@ -56,7 +56,12 @@
     if (!ctx.state.apps || typeof ctx.state.apps !== "object") ctx.state.apps = {};
     const app = (ctx.state.apps.lyricalCinema = ctx.state.apps.lyricalCinema || {});
     if (!app.settings || typeof app.settings !== "object") app.settings = {};
-    if (!app.hiddenSongs || typeof app.hiddenSongs !== "object") app.hiddenSongs = {};
+    if (app.hiddenSongs) {
+      delete app.hiddenSongs;
+      try {
+        ctx.saveState?.();
+      } catch {}
+    }
     const s = app.settings;
     for (const [k, v] of Object.entries(DEFAULTS)) {
       if (s[k] === undefined) s[k] = v;
@@ -69,11 +74,6 @@
     }
     if (!["off", "auto", "drift", "subtle", "follow", "vertical", "stream"].includes(s.camera)) s.camera = "auto";
     return s;
-  }
-
-  function appData(ctx) {
-    settings(ctx);
-    return ctx.state.apps.lyricalCinema;
   }
 
   function reduceMotion(s) {
@@ -126,7 +126,6 @@
     label: "LyricalCinema",
     mount(container, ctx) {
       const s = settings(ctx);
-      const data = appData(ctx);
       const CoreRef = Core || window.LyricsCinemaCore;
       const reduced = reduceMotion(s);
 
@@ -160,9 +159,8 @@
             <button data-lc="reset" title="Reset this track offset">Reset</button>
             <button data-lc="reload" title="Reload lyrics">Reload</button>
             <button data-lc="import" title="Import an .lrc for this track">Import LRC</button>
-            <button data-lc="hide" title="Hide lyrics for this track">Hide song</button>
-            <span class="lc-source"></span>
           </div>
+          <div class="lc-status" aria-live="polite"></div>
           <div class="lc-degraded" hidden>Cinema reduced for performance</div>
         </div>`;
 
@@ -186,7 +184,7 @@
       const idleClockEl = root.querySelector(".lc-idle-clock");
       const offsetEl = root.querySelector(".lc-offset");
       const autoEl = root.querySelector(".lc-auto");
-      const sourceEl = root.querySelector(".lc-source");
+      const statusEl = root.querySelector(".lc-status");
       const degradedEl = root.querySelector(".lc-degraded");
 
       let alive = true;
@@ -320,7 +318,9 @@
       let lastTickInfo = null;
       let idleMode = false;
       let lastBuildError = "";
-      let hiddenNotice = false;
+      let statusOverride = "";
+      let lyricsPending = false;
+      let lastStatusText = "";
       let lastSpotify = null;
       let idleSince = performance.now();
       const clock = new CoreRef.LyricsClock();
@@ -855,6 +855,40 @@
         }</span>`;
       }
 
+      function lyricSourceLabel(source) {
+        const src = String(source || "").toLowerCase();
+        if (src.includes("search")) return "LRCLIB SEARCH";
+        if (src.startsWith("lrclib")) return "LRCLIB";
+        if (src.includes("local")) return "LOCAL LRC";
+        if (src.includes("lyrics.ovh")) return "LYRICS.OVH";
+        return src ? "LYRICS" : "";
+      }
+
+      function renderStatus() {
+        if (!statusEl) return;
+        let text = "";
+        if (track) {
+          if (lyricsPending) {
+            text = statusOverride || "LOADING LYRICS…";
+          } else if (statusOverride) {
+            text = statusOverride;
+          } else if (lyrics && lyrics.instrumental) {
+            text = `${lyricSourceLabel(lyrics.source) || "LYRICS"} · INSTRUMENTAL`;
+          } else if (lyrics && lyrics.synced && lyrics.synced.length) {
+            const word = lyrics.synced.some(
+              (L) => (Array.isArray(L.words) && L.words.length) || (Array.isArray(L.wt) && L.wt.length)
+            );
+            text = `${lyricSourceLabel(lyrics.source) || "LYRICS"} · ${word ? "WORD-SYNCED" : "LINE-SYNCED"}`;
+          } else {
+            const label = lyricSourceLabel(lyrics && lyrics.source);
+            text = label ? `${label} · NO SYNCED LYRICS` : "NO SYNCED LYRICS";
+          }
+        }
+        if (text === lastStatusText) return;
+        lastStatusText = text;
+        statusEl.textContent = text;
+      }
+
       function renderHud() {
         hud.hidden = !s.showInfo;
         const nowMs = performance.now();
@@ -882,16 +916,17 @@
           titleEl.textContent = "";
           artistEl.textContent = "";
           progress.style.transform = "scaleX(0)";
+          renderStatus();
           return;
         }
         titleEl.textContent = track.title || "Unknown title";
         artistEl.textContent = track.artist || "";
-        sourceEl.textContent = track.source === "Spotify" ? "Spotify" : track.source ? "System media" : "";
         const span = lyrics && lyrics.spanMs ? lyrics.spanMs : 0;
         const durMs =
           span > 30000 && (!track.duration_ms || track.duration_ms > span * 1.6) ? span : track.duration_ms || 0;
         const now = clock.position(performance.now());
         progress.style.transform = `scaleX(${durMs ? Math.min(1, now / durMs) : 0})`;
+        renderStatus();
       }
 
       function renderDebugHud(now) {
@@ -942,14 +977,14 @@
               lastSpectrumAt = now;
               void ctx.native.cinemaAudioStart?.().catch(() => {});
             }
-          } else if (!hiddenNotice && track.title && lineIndex !== -1 && !lineEl) {
+          } else if (track.title && lineIndex !== -1 && !lineEl) {
             try {
               buildLine(-1);
             } catch {
               healthBadAt = now;
             }
           }
-          if ((!lyrics || !lyrics.synced || !lyrics.synced.length) && !hiddenNotice && now - lastLyricsRetry > 60000) {
+          if ((!lyrics || !lyrics.synced || !lyrics.synced.length) && now - lastLyricsRetry > 60000) {
             lastLyricsRetry = now;
             healthHeals++;
             void loadLyrics(track);
@@ -2691,7 +2726,7 @@
           if (idx !== lineIndex) {
             try {
               if (idx >= 0) buildLine(idx);
-              else if (track && track.title && !hiddenNotice) buildLine(-1);
+              else if (track && track.title) buildLine(-1);
               else clearStage();
             } catch (e) {
               lastBuildError = String(e);
@@ -2699,7 +2734,7 @@
             }
           }
           lastTickInfo = { pos: Math.round(pos), idx, lineIndex, len: lyrics.synced.length, first: Number(lyrics.synced[0] && lyrics.synced[0].t_ms) };
-        } else if (track && track.title && !hiddenNotice) {
+        } else if (track && track.title) {
           if (lineIndex !== -1) buildLine(-1);
         } else if (!track && lineEl) {
           clearStage();
@@ -2806,11 +2841,14 @@
       async function loadLyrics(tk) {
         if (!tk || !tk.title) {
           lyrics = null;
+          lyricsPending = false;
+          statusOverride = "";
           clearStage();
           return;
         }
         const my = ++lyricsToken;
         lyrics = null;
+        lyricsPending = true;
         resetAutoSync();
         clearStage();
         try {
@@ -2829,26 +2867,17 @@
           if (my === lyricsToken) lyrics = null;
         }
         if (die()) return;
+        lyricsPending = false;
+        statusOverride = "";
         const hasSynced = !!(lyrics && lyrics.synced && lyrics.synced.length);
-        const hidden = data.hiddenSongs[trackKey] === true;
         if (!hasSynced) {
           clearStage();
-          hiddenNotice = hidden;
-          if (hidden) {
-            empty.innerHTML = `<div class="lc-empty-card"><h2>Hidden for this song</h2><p>${ctx.escapeHtml(
-              tk.title
-            )}</p><button class="btn ghost" data-lc="unhide">Show lyrics</button></div>`;
-            empty.hidden = false;
-            lineIndex = -2;
-          } else {
-            empty.hidden = true;
-            empty.innerHTML = "";
-            lineIndex = -2;
-            if (track === tk) buildLine(-1);
-          }
+          empty.hidden = true;
+          empty.innerHTML = "";
+          lineIndex = -2;
+          if (track === tk) buildLine(-1);
         } else {
           empty.hidden = true;
-          hiddenNotice = false;
           lineIndex = -2;
         }
       }
@@ -2918,6 +2947,7 @@
           lastSecKey = "";
           currentSec = null;
           lastPos = 0;
+          statusOverride = "NEXT SONG…";
           CoreRef.resetStream?.();
           resetAutoSync();
           mood.intensity = 0.5;
@@ -3505,7 +3535,6 @@
                 );
                 if (res && res.synced && res.synced.length) {
                   lyrics = res;
-                  delete data.hiddenSongs[trackKey];
                   empty.hidden = true;
                   lineIndex = -2;
                   ctx.saveState();
@@ -3515,14 +3544,6 @@
               }
             })();
           }
-        } else if (action === "hide") {
-          if (trackKey) data.hiddenSongs[trackKey] = true;
-          ctx.saveState();
-          void loadLyrics(track);
-        } else if (action === "unhide") {
-          if (trackKey) delete data.hiddenSongs[trackKey];
-          ctx.saveState();
-          void loadLyrics(track);
         }
       });
 

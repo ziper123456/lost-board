@@ -47,6 +47,7 @@
 .lc-app.lc-invert .lc-stage,
 .lc-app.lc-invert .lc-meta,
 .lc-app.lc-invert .lc-sync,
+.lc-app.lc-invert .lc-status,
 .lc-app.lc-invert .lc-clock,
 .lc-app.lc-invert .lc-idle-clock,
 .lc-app.lc-invert .lc-debug,
@@ -546,9 +547,10 @@
 
 .lc-sync {
   position: absolute;
-  left: 50%;
-  bottom: 14px;
-  transform: translateX(-50%);
+  right: 3.2%;
+  bottom: calc(3.6% + var(--lc-hud-lift, 0) * 1% + 22px * var(--lc-info-size, 1));
+  transform: scale(var(--lc-info-size, 1));
+  transform-origin: 100% 100%;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -558,14 +560,14 @@
   border: 1px solid rgba(255, 255, 255, 0.1);
   font-size: 11px;
   color: rgba(255, 255, 255, 0.6);
-  opacity: 0;
-  pointer-events: none;
+  opacity: 0.18;
+  pointer-events: auto;
   transition: opacity 0.2s ease;
   z-index: 8;
 }
 
-.lc-app:hover .lc-sync,
-.lc-sync:focus-within { opacity: 1; pointer-events: auto; }
+.lc-sync:hover,
+.lc-sync:focus-within { opacity: 1; }
 
 .lc-sync button {
   appearance: none;
@@ -580,7 +582,26 @@
 
 .lc-sync button:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
 .lc-offset { font-variant-numeric: tabular-nums; min-width: 52px; text-align: right; }
-.lc-source { margin-left: 4px; opacity: 0.5; }
+
+.lc-status {
+  position: absolute;
+  right: 3.2%;
+  bottom: calc(3.6% + var(--lc-hud-lift, 0) * 1%);
+  transform: scale(var(--lc-info-size, 1));
+  transform-origin: 100% 100%;
+  max-width: 44%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 12px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #f4f1ea;
+  opacity: 0.45;
+  pointer-events: none;
+  z-index: 6;
+}
 
 .lc-degraded {
   position: absolute;
