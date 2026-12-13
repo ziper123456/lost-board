@@ -209,6 +209,7 @@
       let wordSpans = [];
       let lastHot = null;
       let lastAimAt = 0;
+      let lastVisibilityAt = 0;
       let lastLightSize = 0;
       let lastDiveAt = -99999;
       let pendingDive = null;
@@ -231,6 +232,8 @@
       let camLastPunch = 0;
       let camLastNudge = 0;
       let camLastLine = -9;
+      let camFollowCalls = 0;
+      let camFollowInfo = null;
       let lineCamMode = "off";
       let linePhase = null;
       let lineWheel = null;
@@ -1320,23 +1323,39 @@
         const geo = geoOf(unit);
         if (geo) {
           const box = cameraBox();
-          let gx = geo.x;
-          let gy = geo.y;
-          if (mode === "stream" && linePhase === "wheel" && lineWheel && geo.theta != null && lineEl) {
+          let tx;
+          let ty;
+          let wr = null;
+          const wheelMode =
+            mode === "stream" && linePhase === "wheel" && lineWheel && geo.theta != null && lineEl;
+          if (wheelMode) {
             const a = -(geo.theta + 90);
             lineEl.style.rotate = `${a}deg`;
             const rad = (a * Math.PI) / 180;
             const dx = geo.x - lineWheel.cx;
             const dy = geo.y - lineWheel.cy;
-            gx = lineWheel.cx + dx * Math.cos(rad) - dy * Math.sin(rad);
-            gy = lineWheel.cy + dx * Math.sin(rad) + dy * Math.cos(rad);
+            const gx = lineWheel.cx + dx * Math.cos(rad) - dy * Math.sin(rad);
+            const gy = lineWheel.cy + dx * Math.sin(rad) + dy * Math.cos(rad);
+            tx = W2 / 2 - gx * camZ;
+            ty = H2 / 2 - gy * camZ;
+          } else {
+            const sr = stage.getBoundingClientRect();
+            const cr = cameraEl.getBoundingClientRect();
+            wr = wordEl.getBoundingClientRect();
+            tx = cr.left - sr.left + (W2 / 2 - (wr.left + wr.width / 2 - sr.left));
+            ty = cr.top - sr.top + (H2 / 2 - (wr.top + wr.height / 2 - sr.top));
+            if (mode === "follow" && camShot === "crane") {
+              tx = W2 / 2 - (box ? box.cx : geo.x) * camZ;
+            }
           }
-          const tx =
-            mode === "follow" && camShot === "crane"
-              ? W2 / 2 - (box ? box.cx : gx) * camZ
-              : W2 / 2 - gx * camZ;
-          const ty = H2 / 2 - gy * camZ;
           setCamera(tx, ty, camZ, false, mode === "stream" ? 380 : 480);
+          camFollowCalls++;
+          camFollowInfo = {
+            word: String(wordEl.textContent || "").slice(0, 20),
+            tx: Math.round(tx),
+            ty: Math.round(ty),
+            screen: [Math.round(wr?.left ?? 0), Math.round(wr?.top ?? 0)],
+          };
           clearTimeout(camHoldTimer);
           if (!last && hold > 1.1 && mode === "follow") {
             // Held note: keep drifting gently instead of freezing on the word.
@@ -1646,7 +1665,7 @@
       }
 
       function ensureCurrentVisible() {
-        if (!lineEl || !units.length) return;
+        if (!camFollow || !lineEl || !units.length) return;
         const sr = stage.getBoundingClientRect();
         if (!sr.width) return;
         const active =
@@ -1662,10 +1681,10 @@
           r.bottom < sr.top + margin ||
           r.top > sr.bottom - margin
         ) {
-          const u = units.find((x) => x.el === active || x.el.contains(active));
-          if (u && u.geo) {
-            setCamera(W2 / 2 - u.geo.x * camZ, H2 / 2 - u.geo.y * camZ, camZ, false, 220);
-          }
+          const cr = cameraEl.getBoundingClientRect();
+          const tx = cr.left - sr.left + (W2 / 2 - (r.left + r.width / 2 - sr.left));
+          const ty = cr.top - sr.top + (H2 / 2 - (r.top + r.height / 2 - sr.top));
+          setCamera(tx, ty, camZ, false, 220);
         }
       }
 
@@ -2354,6 +2373,10 @@
           }
           requestAnimationFrame(ensureCurrentVisible);
         }
+        if (hot && now - lastVisibilityAt > 120) {
+          lastVisibilityAt = now;
+          ensureCurrentVisible();
+        }
         updateAudioVisuals(now);
         renderHud();
         renderDebugHud(now);
@@ -2539,6 +2562,8 @@
               choreo: s.choreo,
               accent: root.style.getPropertyValue("--lc-accent"),
               trackAccent: track && track.accent,
+              followCalls: camFollowCalls,
+              followInfo: camFollowInfo,
               transform: cameraEl.style.transform,
             };
           },
@@ -2623,6 +2648,36 @@
                   source: track.source || "",
                 }
               : null;
+          },
+          lineState() {
+            return {
+              lineIndex,
+              lineText,
+              connected: !!(lineEl && lineEl.isConnected),
+              lineDomText: lineEl ? lineEl.innerText.replace(/\n/g, " ").slice(0, 80) : null,
+              lineUnits: lineEl ? lineEl.querySelectorAll(".lc-unit").length : 0,
+              globalUnits: units.length,
+              globalWords: wordSpans.length,
+              domLines: [...document.querySelectorAll(".lc-line")].map((e) =>
+                e.innerText.replace(/\n/g, " ").slice(0, 80)
+              ),
+              domUnits: document.querySelectorAll(".lc-unit").length,
+              currentHot: lineEl
+                ? (() => {
+                    const h = lineEl.querySelector(".lc-w.is-hot");
+                    if (!h) return null;
+                    const r = h.getBoundingClientRect();
+                    return {
+                      text: h.innerText,
+                      l: Math.round(r.left),
+                      t: Math.round(r.top),
+                      r: Math.round(r.right),
+                      b: Math.round(r.bottom),
+                    };
+                  })()
+                : null,
+              currentOn: lineEl ? lineEl.querySelectorAll(".lc-w.is-on").length : 0,
+            };
           },
           setBackground(mode) {
             s.background = String(mode || "art");
