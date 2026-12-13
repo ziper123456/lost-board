@@ -4,7 +4,7 @@
 > **LyricalCinema** app tab.
 >
 > Reference: `C:\Program Files (x86)\Steam\steamapps\workshop\content\431960\3837239839`
-> (`index.html`, `project.json`). Code snapshot: `d5f5fa8` on `feat/lyrical-cinema`.
+> (`index.html`, `project.json`). Code snapshot: `b10e6ef` on `feat/lyrical-cinema`.
 > Updated: 2026-12-13.
 >
 > Fidelity plan and PR-review findings: [`docs/POLISH.md`](POLISH.md).
@@ -428,6 +428,7 @@ None. Camera, lifecycle, transitions, layouts, audio reactions, autosync and moo
 | 9abaedf | Restore original Auto Follow/Stream camera; keep old lines parked/dimmed; active-word snap failsafe |
 | 0504892 | Fix word timing, collide, title/RTL, followZ/reveal, async lookups and audio/light timing |
 | d5f5fa8 | Final-geometry camera aim, canvas camera compensation, word-bounds pruning, shorter lead/pan, duplicate-line sweep, no-op resize guard; remove diag ghost echoes and echo from the layout rotation |
+| b10e6ef | Restore the wallpaper's song-info row: transparent layout, 54px cover, 15/13px text, 180px scaleX progress, no time labels or card |
 
 ## Verification
 
