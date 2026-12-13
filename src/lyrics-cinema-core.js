@@ -386,10 +386,10 @@ function compScatter(words){
 function compDiag(words){
   const t=words.join(' '),font=pick(['f-cond','f-impact','f-black']),m=measure(t,font),r=pick([-12,-8,8,12]);
   const fs=Math.min(100*W*.95/m.w,100*H*.26/m.h),rad=r*Math.PI/180,dx=Math.cos(rad)*W,dy=Math.sin(rad)*W;
-  const ox=-Math.sin(rad)*m.h*fs/100*1.02,oy=Math.cos(rad)*m.h*fs/100*1.02;
-  const us=[{ids:words.map((_,i)=>i),font,fs,x:W/2,y:H/2,r,mods:pick(['','acc']),from:{x:W/2-dx,y:H/2-dy,r,s:1}}];
-  for(const k of [-2,-1,1,2])us.push({deco:true,text:t,font,fs,x:W/2+k*ox,y:H/2+k*oy,r,op:.32/Math.abs(k),mods:'ghost',from:{x:W/2+k*ox+k*dx*.5,y:H/2+k*oy+k*dy*.5,r,s:1}});
-  return us;
+  // One clean diagonal line. The original also paints four offset ghost
+  // copies of the same text; those read as stacked lyrics at real sizes, so
+  // keep the diagonal composition but not the echoes.
+  return [{ids:words.map((_,i)=>i),font,fs,x:W/2,y:H/2,r,mods:pick(['','acc']),from:{x:W/2-dx,y:H/2-dy,r,s:1}}];
 }
 // one clean line
 function compCenter(words){
@@ -817,7 +817,7 @@ function compRing(words){
     },
     pre: {
       region: () => ({ x: 0.14, y: 0.1, w: 0.72, h: 0.8 }),
-      layouts: ["center", "stack", "zigzag", "flow", "arc", "pyramid", "climb", "wave", "echo", "fan", "diamond"],
+      layouts: ["center", "stack", "zigzag", "flow", "arc", "pyramid", "climb", "wave", "fan", "diamond"],
       themes: ["zoom", "stretch", "pop", "iris"],
       sat: 0.8,
       light: 1,
@@ -905,9 +905,9 @@ function compRing(words){
     if (ctx.last) return n <= 9 ? "stack" : "flow";
     const pool = (
       n <= 4
-        ? ["stair", "column", "grid", "split", "arc", "initial", "climb", "billboard", "headline", "echo", "mirror", "corner", "pillars", "banners", "fan", "ring"]
+        ? ["stair", "column", "grid", "split", "arc", "initial", "climb", "billboard", "headline", "mirror", "corner", "pillars", "banners", "fan", "ring"]
         : n <= 7
-        ? ["flow", "stair", "split", "column", "grid", "arc", "pyramid", "caps", "initial", "climb", "wave", "sandwich", "billboard", "spiral", "corner", "echo", "mirror", "quote", "typewriter", "headline", "pillars", "banners", "fan", "ransom", "tilt", "bookends", "diamond", "ring"]
+        ? ["flow", "stair", "split", "column", "grid", "arc", "pyramid", "caps", "initial", "climb", "wave", "sandwich", "billboard", "spiral", "corner", "mirror", "quote", "typewriter", "headline", "pillars", "banners", "fan", "ransom", "tilt", "bookends", "diamond", "ring"]
         : n <= 12
         ? ["flow", "split", "stack", "pyramid", "initial", "sandwich", "quote", "typewriter", "ransom", "tilt", "diamond", "corner", "pillars"]
         : ["flow", "stack", "typewriter", "quote"]

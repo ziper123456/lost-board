@@ -236,6 +236,7 @@
       let camBase = { tx: 0, ty: 0, scale: 1 };
       let camZ = 1;
       let camFollow = false;
+      let camLastTarget = null;
       let camAnim = null;
       let camWordAnim = null;
       let camLastPunch = 0;
@@ -255,6 +256,7 @@
       let camLastDir = null;
       let camHoldTimer = 0;
       let streamPruneTimer = 0;
+      let streamEnsureTimer = 0;
       const streamLive = [];
       const canvasLive = [];
       let canvasLastIdx = -9;
@@ -966,13 +968,14 @@
               el.remove();
             } catch {}
           }, 500);
-        }, Math.max(700, (exitMs || 0) + 60));
+        }, Math.min(1700, Math.max(700, (exitMs || 0) + 60)));
       }
 
       // Port of the original retire(): normal themes move the whole exit wrapper,
       // drop/gravity fall each unit out, and collide throws each unit outwards.
       function exitLine(el, theme, W, H, fast, recs, box) {
         if (!el) return;
+        el.querySelectorAll(".lc-w.is-hot").forEach((w) => w.classList.remove("is-hot"));
         const X = box && box.w ? box.w : W;
         const Y = box && box.h ? box.h : H;
         const exitFast = fast && fast < 1 ? Math.max(0.35, fast * 0.8) : 1;
@@ -1114,9 +1117,11 @@
       function setCamera(tx, ty, scale, instant, dur) {
         camBase = { tx, ty, scale };
         camZ = scale;
+        camLastTarget = { tx: Math.round(tx), ty: Math.round(ty), scale: +scale.toFixed(3), instant: !!instant };
         const ms = dur == null ? 550 : dur;
         cameraEl.style.transition = instant ? "none" : `transform ${Math.max(1, ms)}ms cubic-bezier(.33,0,.2,1)`;
         cameraEl.style.transform = `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) scale(${scale.toFixed(3)})`;
+        canvasCameraSync(tx, ty, scale, instant ? 0 : ms);
         if (instant) {
           requestAnimationFrame(() => {
             cameraEl.style.transition = "transform 550ms cubic-bezier(.33,0,.2,1)";
@@ -1155,6 +1160,7 @@
         while (canvasLive.length) {
           const item = canvasLive.pop();
           const el = item.el;
+          el.querySelectorAll(".lc-w.is-hot").forEach((w) => w.classList.remove("is-hot"));
           el.style.transition = `opacity ${delay == null ? 0.35 : delay}s ease`;
           el.style.opacity = "0";
           setTimeout(() => el.remove(), (delay == null ? 350 : delay * 1000) + 80);
@@ -1163,26 +1169,50 @@
         canvasLimit = 0;
       }
 
+      function lineOffscreen(el, margin) {
+        const r = wordRect(el);
+        if (!r) return true;
+        const sb = stage.getBoundingClientRect();
+        const m = margin == null ? 60 : margin;
+        return r.bottom < sb.top - m || r.top > sb.bottom + m || r.right < sb.left - m || r.left > sb.right + m;
+      }
+
       function pruneCanvas() {
         if (!canvasLive.length) return;
-        const sb = stage.getBoundingClientRect();
         for (let i = canvasLive.length - 1; i >= 0; i--) {
           const el = canvasLive[i].el;
-          const r = el.getBoundingClientRect();
-          if (!r.width) continue;
-          if (r.bottom < sb.top - 40 || r.top > sb.bottom + 40 || r.right < sb.left - 80 || r.left > sb.right + 80) {
-            el.style.opacity = "0";
-            const dead = el;
-            setTimeout(() => dead.remove(), 420);
+          if (!el.isConnected) {
             canvasLive.splice(i, 1);
+            continue;
           }
+          if (!lineOffscreen(el, 80)) continue;
+          el.style.opacity = "0";
+          const dead = el;
+          setTimeout(() => dead.remove(), 420);
+          canvasLive.splice(i, 1);
         }
       }
 
       function parkCanvas(el) {
         if (!el) return;
         canvasParks++;
-        canvasLive.push({ el, tx: 0, ty: 0 });
+        el.querySelectorAll(".lc-w.is-hot").forEach((w) => w.classList.remove("is-hot"));
+        const r = wordRect(el);
+        const cs = Math.max(0.2, camBase.scale || 1);
+        const cx = r ? (r.left + r.right) / 2 : (lineBox ? lineBox.x + lineBox.w / 2 : W2 / 2);
+        const cy = r ? (r.top + r.bottom) / 2 : (lineBox ? lineBox.y + lineBox.h / 2 : H2 / 2);
+        canvasLive.push({
+          el,
+          tx: 0,
+          ty: 0,
+          pushX: 0,
+          pushY: 0,
+          originX: (cx - camBase.tx) / cs,
+          originY: (cy - camBase.ty) / cs,
+          camX: camBase.tx,
+          camY: camBase.ty,
+          camScale: camBase.scale || 1,
+        });
         while (canvasLive.length > 2) {
           const old = canvasLive.shift();
           old.el.style.opacity = "0";
@@ -1207,24 +1237,44 @@
         return x1 > x0 ? { left: x0, top: y0, right: x1, bottom: y1 } : null;
       }
 
+      function canvasPlace(item, index, count, tx, ty, scale, ms) {
+        const z = Math.max(0.2, scale || 1);
+        const age = count - index;
+        const base = age === 1 ? 0.62 : 0.45;
+        const old = item.camScale || 1;
+        const s = (base * old) / z;
+        // Keep the parked line's old screen position and shrink it around its
+        // own centre, independent of the new line's camera zoom.
+        item.tx = (item.camX - tx + old * (item.originX || 0) * (1 - base)) / z + (item.pushX || 0);
+        item.ty = (item.camY - ty + old * (item.originY || 0) * (1 - base)) / z + (item.pushY || 0);
+        const d = Math.max(0, ms == null ? 750 : ms);
+        item.el.style.transformOrigin = "0 0";
+        item.el.style.transition = d
+          ? `translate ${d}ms cubic-bezier(.33,0,.2,1), scale ${d}ms cubic-bezier(.33,0,.2,1), opacity 0.8s ease`
+          : "opacity 0.8s ease";
+        item.el.style.translate = `${item.tx.toFixed(1)}px ${item.ty.toFixed(1)}px`;
+        item.el.style.scale = String(s);
+      }
+
+      function canvasCameraSync(tx, ty, scale, dur) {
+        if (!canvasLive.length) return;
+        const n = canvasLive.length;
+        canvasLive.forEach((item, i) => canvasPlace(item, i, n, tx, ty, scale, dur));
+      }
+
       function arrangeCanvas(prev, next, W, H) {
         if (!canvasLive.length) return;
-        const z = Math.max(0.2, next.scale || 1);
         const count = canvasLive.length;
         canvasLive.forEach((item, i) => {
           const age = count - i;
-          const scale = age === 1 ? 0.62 : 0.45;
-          const op = age === 1 ? 0.22 : 0.08;
-          const el = item.el;
-          el.style.transformOrigin = "50% 50%";
-          el.style.transition = "translate 0.75s cubic-bezier(.33,0,.2,1), scale 0.75s cubic-bezier(.33,0,.2,1), opacity 0.8s ease";
-          el.style.translate = `${item.tx.toFixed(1)}px ${item.ty.toFixed(1)}px`;
-          el.style.scale = String(scale);
-          el.style.opacity = String(op);
+          item.el.style.transformOrigin = "50% 50%";
+          canvasPlace(item, i, count, next.tx || 0, next.ty || 0, next.scale || 1, 750);
+          item.el.style.opacity = String(age === 1 ? 0.22 : 0.08);
         });
         // Push parked lines clear of the incoming line's actual word footprint.
         const newRect = wordRect(lineEl);
         if (newRect) {
+          const z = Math.max(0.2, next.scale || 1);
           const pad = Math.min(W, H) * 0.05;
           const nx0 = newRect.left - pad;
           const ny0 = newRect.top - pad;
@@ -1233,13 +1283,13 @@
           for (const item of canvasLive) {
             const dirX = canvasDir ? canvasDir[0] : 1;
             const dirY = canvasDir ? canvasDir[1] : 0;
-            for (let k = 0; k < 40; k++) {
+            for (let k = 0; k < 8; k++) {
               const r = wordRect(item.el);
               if (!r) break;
               if (r.right < nx0 || r.left > nx1 || r.bottom < ny0 || r.top > ny1) break;
-              item.tx += (dirX * W * 0.03) / z;
-              item.ty += (dirY * H * 0.03) / z;
-              item.el.style.translate = `${item.tx.toFixed(1)}px ${item.ty.toFixed(1)}px`;
+              item.pushX = (item.pushX || 0) + (dirX * W * 0.03) / z;
+              item.pushY = (item.pushY || 0) + (dirY * H * 0.03) / z;
+              canvasPlace(item, canvasLive.indexOf(item), count, next.tx || 0, next.ty || 0, next.scale || 1, 750);
             }
           }
         }
@@ -1250,39 +1300,43 @@
         while (streamLive.length) {
           const item = streamLive.pop();
           const el = item.el;
-          el.style.transition = `opacity ${delay == null ? 0.35 : delay}s ease, translate 0.5s ease`;
+          el.querySelectorAll(".lc-w.is-hot").forEach((w) => w.classList.remove("is-hot"));
+          el.style.transition = `opacity ${delay == null ? 0.35 : delay}s ease`;
           el.style.opacity = "0";
           setTimeout(() => el.remove(), (delay == null ? 350 : delay * 1000) + 80);
         }
       }
 
       function pruneStream() {
-        if (!camFollow || !streamLive.length) return;
-        const sb = stage.getBoundingClientRect();
+        if (!streamLive.length) return;
         for (let i = streamLive.length - 1; i >= 0; i--) {
           const el = streamLive[i].el;
-          const r = el.getBoundingClientRect();
-          if (!r.width) continue;
-          if (r.bottom < sb.top - 40 || r.top > sb.bottom + 40 || r.right < sb.left - 80 || r.left > sb.right + 80) {
-            el.style.transition = "opacity 0.3s ease";
-            el.style.opacity = "0";
-            const dead = el;
-            setTimeout(() => dead.remove(), 340);
+          if (!el.isConnected) {
             streamLive.splice(i, 1);
+            continue;
           }
+          if (!lineOffscreen(el, 70)) continue;
+          el.style.transition = "opacity 0.3s ease";
+          el.style.opacity = "0";
+          const dead = el;
+          setTimeout(() => dead.remove(), 340);
+          streamLive.splice(i, 1);
         }
       }
 
-      function hopStream(prevEl, W, H) {
+      function hopStream(prevEl) {
         if (!prevEl) return;
+        prevEl.querySelectorAll(".lc-w.is-hot").forEach((w) => w.classList.remove("is-hot"));
+        // The camera itself already walks the stream path, so the old line
+        // needs no extra offset; just let it fall behind, dim and go.
         streamLive.push({ el: prevEl });
         for (let i = 0; i < streamLive.length; i++) {
           const item = streamLive[i];
           const age = streamLive.length - i;
-          item.el.style.transition = "opacity 0.7s ease";
-          item.el.style.opacity = String(age === 1 ? 0.7 : age === 2 ? 0.48 : 0.3);
+          item.el.style.transition = "opacity 0.55s ease";
+          item.el.style.opacity = String(age === 1 ? 0.58 : age === 2 ? 0.34 : 0.2);
         }
-        while (streamLive.length > 6) {
+        while (streamLive.length > 4) {
           const old = streamLive.shift();
           old.el.style.opacity = "0";
           setTimeout(() => old.el.remove(), 400);
@@ -1422,8 +1476,8 @@
         const gap = next != null ? Math.max(0.05, (next - at) / 1000) : 1.2;
         const last = wi >= 0 && !wordSpans.some((w) => w.at > at);
         const dur = mode === "stream"
-          ? Math.round(linePhase === "slam" ? 190 : Math.max(280, Math.min(620, gap * 800)))
-          : Math.round(Math.max(280, Math.min(620, gap * 850)));
+          ? Math.round(linePhase === "slam" ? 190 : Math.max(260, Math.min(380, gap * 700)))
+          : Math.round(Math.max(260, Math.min(460, gap * 780)));
 
         if (mode === "follow" && camShot === "open") {
           if (!camOpened) {
@@ -1459,16 +1513,21 @@
             tx = W2 / 2 - lineWheel.cx;
             ty = H2 * 0.55 - lineWheel.cy;
           } else if (mode === "stream") {
+            // Aim at the word's final layout position. Reading its live rect
+            // here would include the entrance transform and make the camera
+            // chase a moving target, leaving the sung word off screen.
             const aim = STREAM_AIM[linePhase] || [0.45, 0.45];
-            tx = cr.left - sr.left + (W2 * aim[0] - (wr.left + wr.width / 2 - sr.left));
-            ty = cr.top - sr.top + (H2 * aim[1] - (wr.top + wr.height / 2 - sr.top));
+            tx = W2 * aim[0] - geo.x;
+            ty = H2 * aim[1] - geo.y;
           } else if (camShot === "crane") {
             tx = center.x * (1 - camZ);
-            ty = cr.top - sr.top + (center.y - (wr.top + wr.height / 2 - sr.top));
+            ty = center.y - camZ * geo.y;
           } else {
-            tx = cr.left - sr.left + (center.x - (wr.left + wr.width / 2 - sr.left));
-            ty = cr.top - sr.top + (center.y - (wr.top + wr.height / 2 - sr.top));
+            tx = center.x - camZ * geo.x;
+            ty = center.y - camZ * geo.y;
           }
+          // Do not start a fresh pan from a stale transition; the target is
+          // absolute now, so read the live style only for logging.
           setCamera(tx, ty, camZ, false, dur);
           camFollowCalls++;
           camFollowInfo = {
@@ -1600,7 +1659,9 @@
               : lineBox.y + lineBox.h * aim[1] - (box ? box.cy : 0);
           camFollow = true;
           const fresh = !streamLive.length && Math.abs(camBase.tx) < 1 && Math.abs(camBase.ty) < 1 && Math.abs(camBase.scale - 1) < 0.01;
-          setCamera(tx, ty, 1, fresh, fresh ? 1 : 650);
+          setCamera(tx, ty, 1, fresh, fresh ? 1 : 420);
+          clearTimeout(streamEnsureTimer);
+          streamEnsureTimer = setTimeout(ensureCurrentVisible, 260);
           clearTimeout(streamPruneTimer);
           streamPruneTimer = setTimeout(pruneStream, 700);
           return;
@@ -1785,7 +1846,7 @@
       }
 
       function ensureCurrentVisible() {
-        if (!camFollow || !lineEl || !units.length) return;
+        if (!lineEl || !units.length || !camOn()) return;
         const sr = stage.getBoundingClientRect();
         if (!sr.width) return;
         const active =
@@ -1795,33 +1856,48 @@
         if (!active) return;
         camEnsureCalls++;
         const r = active.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        const mode = lineCamMode;
+        if (!camFollow || (mode !== "follow" && mode !== "stream")) return;
+        const unit = units.find((u) => u.el === active || u.el.contains(active));
+        const geo = geoOf(unit);
         camEnsureInfo = { w: String(active.textContent || "").slice(0, 16), x: Math.round(r.left), y: Math.round(r.top) };
-        const far =
-          r.right < sr.left - sr.width * 0.15 ||
-          r.left > sr.right + sr.width * 0.15 ||
-          r.bottom < sr.top - sr.height * 0.15 ||
-          r.top > sr.bottom + sr.height * 0.15;
-        if (far) {
-          camEnsureFixes++;
-          const cr = cameraEl.getBoundingClientRect();
-          const center = lineCenter();
-          const tx = cr.left - sr.left + (center.x - (r.left + r.width / 2 - sr.left));
-          const ty = cr.top - sr.top + (center.y - (r.top + r.height / 2 - sr.top));
-          camEnsureInfo = {
-            ...camEnsureInfo,
-            w2: W2,
-            h2: H2,
-            crLeft: Math.round(cr.left),
-            crTop: Math.round(cr.top),
-            srLeft: Math.round(sr.left),
-            rw: Math.round(r.width),
-            rh: Math.round(r.height),
-            far,
-            tx: Math.round(tx),
-            ty: Math.round(ty),
-          };
-          setCamera(tx, ty, camZ, true);
+        const aim = mode === "stream" ? STREAM_AIM[linePhase] || [0.45, 0.45] : null;
+        const center = aim ? { x: sr.width * aim[0], y: sr.height * aim[1] } : lineCenter();
+        const wc = { x: r.left + r.width / 2 - sr.left, y: r.top + r.height / 2 - sr.top };
+        const fits = r.width < sr.width * 0.92 && r.height < sr.height * 0.92;
+        const m = Math.min(sr.width, sr.height) * 0.035;
+        const outside = fits
+          ? r.left < sr.left + m || r.right > sr.right - m || r.top < sr.top + m || r.bottom > sr.bottom - m
+          : wc.x < sr.width * 0.14 || wc.x > sr.width * 0.86 || wc.y < sr.height * 0.14 || wc.y > sr.height * 0.86;
+        if (!outside) return;
+        camEnsureFixes++;
+        const cr = cameraEl.getBoundingClientRect();
+        let tx;
+        let ty;
+        if (geo && !(lineEl.style.rotate && mode === "stream")) {
+          tx = center.x - camZ * geo.x;
+          ty = center.y - camZ * geo.y;
+        } else {
+          tx = cr.left - sr.left + (center.x - wc.x);
+          ty = cr.top - sr.top + (center.y - wc.y);
         }
+        const jump = Math.abs(tx - camBase.tx) > sr.width * 0.45 || Math.abs(ty - camBase.ty) > sr.height * 0.45;
+        camEnsureInfo = {
+          ...camEnsureInfo,
+          w2: W2,
+          h2: H2,
+          crLeft: Math.round(cr.left),
+          crTop: Math.round(cr.top),
+          srLeft: Math.round(sr.left),
+          rw: Math.round(r.width),
+          rh: Math.round(r.height),
+          far: true,
+          tx: Math.round(tx),
+          ty: Math.round(ty),
+        };
+        if (jump) setCamera(tx, ty, camZ, true);
+        else setCamera(tx, ty, camZ, false, 180);
       }
 
       function applyDiveReveal() {
@@ -1883,6 +1959,7 @@
         CoreRef.resetStream?.();
         lineEl = document.createElement("div");
         lineEl.className = "lc-line lc-break-line";
+        lineEl.dataset.lineIndex = `break-${index}`;
         lineEl.style.transformOrigin = `${W / 2}px ${H / 2}px`;
         lineBox = { x: 0, y: 0, w: W, h: H };
         units = [];
@@ -1964,6 +2041,20 @@
         lastBuildInfo = { index, t: Number(line.t_ms), text: String(line.text || "").slice(0, 24), titleLine };
         const next = titleLine ? null : lyrics.synced[index + 1];
         const prev = titleLine ? null : lyrics.synced[index - 1];
+        // If this index is already on stage, a resize/HMR/refresh rebuilt the
+        // same line. Drop those copies instead of letting them stack.
+        const key = String(index);
+        for (const old of [...document.querySelectorAll(`.lc-line[data-line-index="${key}"]`)]) {
+          if (old === lineEl) {
+            old.remove();
+            lineEl = null;
+            units = [];
+            wordSpans = [];
+            lastHot = null;
+          } else {
+            old.remove();
+          }
+        }
         const text = line.text || "";
         const lineStart = Number(line.t_ms) || 0;
         lineText = text;
@@ -2108,7 +2199,7 @@
         camTravel = null;
         if (lineCamMode === "stream") {
           if (streamRun) {
-            hopStream(outgoing, W, H);
+            hopStream(outgoing);
           } else {
             if (streamLive.length) clearStream(0.35);
             if (outgoing) exitLine(outgoing, lineTheme, W, H, outgoingFast, oldRecs, outgoingBox);
@@ -2177,6 +2268,7 @@
         lineTheme = theme;
         lineEl = document.createElement("div");
         lineEl.className = "lc-line";
+        lineEl.dataset.lineIndex = String(index);
         lineEl.style.transformOrigin = `${(lineBox.x + lineBox.w / 2).toFixed(1)}px ${(lineBox.y + lineBox.h / 2).toFixed(1)}px`;
         units = [];
         wordSpans = [];
@@ -2392,6 +2484,8 @@
         applyCamera(W, H);
         applyDiveReveal();
         requestAnimationFrame(ensureCurrentVisible);
+        setTimeout(ensureCurrentVisible, 240);
+        setTimeout(ensureCurrentVisible, 620);
         lineIndex = index;
       }
 
@@ -2489,8 +2583,28 @@
         camRevealed = false;
       }
 
+      let lastSweepAt = 0;
+
+      function sweepDuplicateLines(now) {
+        if (now - lastSweepAt < 1200) return;
+        lastSweepAt = now;
+        const current = lineEl && lineEl.dataset ? lineEl.dataset.lineIndex : null;
+        const seen = new Set();
+        for (const el of document.querySelectorAll(".lc-line")) {
+          const k = el.dataset ? el.dataset.lineIndex : "";
+          if (!k) continue;
+          if (k === current) {
+            if (el !== lineEl) el.remove();
+            continue;
+          }
+          if (seen.has(k)) el.remove();
+          else seen.add(k);
+        }
+      }
+
       function updateFrame(now) {
         if (die()) return;
+        sweepDuplicateLines(now);
         const pos = clock.position(now);
         const jumpedForward = pos - lastPos > 2500;
         const jumpedBack = pos - lastPos < -4000;
@@ -2505,7 +2619,10 @@
           return;
         }
         if (lyrics && lyrics.synced && lyrics.synced.length) {
-          const lead = 0.5;
+          // Start the next line's entrance a little early so words land on
+          // time, but not so early that the old line is gone and the stage
+          // sits empty before the new line is sung.
+          const lead = 0.18;
           let idx = -1;
           for (let k = 0; k < lyrics.synced.length; k++) {
             const L = lyrics.synced[k];
@@ -2788,6 +2905,10 @@
             clock.reset(Number(ms) || 0, true, performance.now(), clock.durationMs || 300000);
             lineIndex = -2;
           },
+          freezeClock(ms) {
+            clock.reset(Number(ms) || 0, false, performance.now(), clock.durationMs || 300000);
+            lineIndex = -2;
+          },
           setLayout(name) {
             s.layout = name;
             lineIndex = -2;
@@ -2805,6 +2926,8 @@
               mode: lineCamMode,
               shot: camShot,
               z: camZ,
+              base: { ...camBase },
+              lastTarget: camLastTarget,
               zoom: followZoom(),
               words: wordSpans.length,
               dur: lineDur,
@@ -3382,10 +3505,17 @@
       });
 
       let resizeT = 0;
+      let lastResizeW = stage.clientWidth;
+      let lastResizeH = stage.clientHeight;
       const onResize = () => {
         clearTimeout(resizeT);
         resizeT = setTimeout(() => {
           if (die()) return;
+          const w = stage.clientWidth;
+          const h = stage.clientHeight;
+          if (Math.abs(w - lastResizeW) < 2 && Math.abs(h - lastResizeH) < 2) return;
+          lastResizeW = w;
+          lastResizeH = h;
           lineIndex = -2;
           updateFrame(performance.now());
         }, 220);

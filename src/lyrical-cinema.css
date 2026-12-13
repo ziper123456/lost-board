@@ -123,7 +123,7 @@
 .lc-stage {
   position: absolute;
   inset: 0;
-  contain: layout paint style;
+  contain: layout style;
   transform-origin: 0 0;
   transition: transform 0.8s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -132,7 +132,6 @@
   position: absolute;
   inset: 0;
   transform-origin: 0 0;
-  will-change: transform;
   animation: lc-cam-drift 40s ease-in-out infinite alternate;
 }
 
