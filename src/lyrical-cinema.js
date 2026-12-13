@@ -232,6 +232,7 @@
       let lineFlashed = false;
       let lineText = "";
       let lineRep = 0;
+      let lineChorus = false;
       let camBase = { tx: 0, ty: 0, scale: 1 };
       let camZ = 1;
       let camFollow = false;
@@ -304,6 +305,10 @@
       let softArtBg = "";
       let softCoverArt = "";
       let softArtPending = "";
+      let coverPendingKey = "";
+      let coverTriedKey = "";
+      let palettePendingKey = "";
+      let paletteTriedKey = "";
       let lastClockKey = "";
       let frameAvg = 16;
       let lastFrame = 0;
@@ -450,9 +455,10 @@
       async function fetchMood(t) {
         if (!t || !t.title || s.mood === false || !ctx.native.moodLookup) return;
         const my = ++moodToken;
+        const key = trackKey;
         try {
           const info = await ctx.native.moodLookup(t.title, t.artist || "", t.duration_ms || 0);
-          if (my !== moodToken || die() || track !== t) return;
+          if (my !== moodToken || die() || trackKey !== key) return;
           const next = moodFromInfo(info);
           mood.intensity = next.intensity;
           mood.dark = next.dark;
@@ -464,7 +470,7 @@
           if (!next.src && !moodRetried) {
             moodRetried = true;
             setTimeout(() => {
-              if (track === t && !die()) void fetchMood(t);
+              if (trackKey === key && !die()) void fetchMood(track);
             }, 20000);
           }
         } catch {}
@@ -479,8 +485,7 @@
       function fontBiasNow(line) {
         if (s.mood === false) return null;
         if (mood.src) return mood.intensity < 0.38 ? "calm" : mood.intensity > 0.62 ? "intense" : null;
-        if (!line || !line.sec) return null;
-        return line.sec.type === "chorus" ? "intense" : line.sec.type === "verse" ? "calm" : null;
+        return null;
       }
 
       function sectionAccentColor(sec) {
@@ -566,12 +571,16 @@
         const dir = (currentSec.num || 1) % 2 ? 1 : -1;
         const pan0 = (f0 - 0.5) * 2 * scn.pan * dir;
         const pan1 = (f1 - 0.5) * 2 * scn.pan * dir;
+        const box = lineBox || { x: 0, y: 0, w: W, h: H };
+        const cx = box.x + box.w / 2;
+        const cy = box.y + box.h / 2;
         try {
           if (camSectionAnim) camSectionAnim.cancel();
-          camSectionAnim = stage.animate(
+          cameraEl.style.transformOrigin = `${cx.toFixed(1)}px ${cy.toFixed(1)}px`;
+          camSectionAnim = cameraEl.animate(
             [
-              { scale: String(s0), translate: `${(pan0 * W).toFixed(1)}px 0px` },
-              { scale: String(s0 + scn.push * R), translate: `${(pan1 * W).toFixed(1)}px 0px` },
+              { scale: String(s0), translate: `${(pan0 * box.w).toFixed(1)}px 0px` },
+              { scale: String(s0 + scn.push * R), translate: `${(pan1 * box.w).toFixed(1)}px 0px` },
             ],
             { duration: lineDur * 1000, easing: "linear", fill: "forwards" }
           );
@@ -733,23 +742,26 @@
         }
         if (mode === "solid") {
           bg.style.backgroundImage = "none";
-          bg.style.backgroundColor = s.bgColor || "#0f0f14";
+          bg.style.backgroundColor = "#050507";
+          bg.style.opacity = "1";
           return;
         }
         if (mode === "color") {
-          bg.style.backgroundImage = `linear-gradient(160deg, ${accent}55, ${s.bgColor || "#0f0f14"} 72%)`;
-          bg.style.backgroundColor = "transparent";
+          bg.style.backgroundImage = "none";
+          bg.style.backgroundColor = s.bgColor || "#0f0f14";
+          bg.style.opacity = "1";
           return;
         }
         if (mode === "gradient") {
           bg.style.backgroundImage = `radial-gradient(90% 90% at 50% 12%, ${accent}66, ${second}22 45%, ${s.bgColor || "#0f0f14"} 78%)`;
           bg.style.backgroundColor = "transparent";
+          bg.style.opacity = "";
           return;
         }
         if (mode === "anim") {
-          bg.style.backgroundImage = `radial-gradient(60% 70% at 25% 30%, ${accent}55, transparent 70%), radial-gradient(55% 65% at 78% 70%, ${second}44, transparent 72%), ${s.bgColor || "#0f0f14"}`;
-          bg.style.backgroundColor = "transparent";
-          bg.classList.add("lc-bg-anim");
+          bg.style.backgroundImage = "none";
+          bg.style.backgroundColor = "#050507";
+          bg.style.opacity = "1";
           return;
         }
         if (mode === "drift") bg.classList.add("lc-bg-drift");
@@ -1270,7 +1282,7 @@
           item.el.style.transition = "opacity 0.7s ease";
           item.el.style.opacity = String(age === 1 ? 0.7 : age === 2 ? 0.48 : 0.3);
         }
-        while (streamLive.length > 4) {
+        while (streamLive.length > 6) {
           const old = streamLive.shift();
           old.el.style.opacity = "0";
           setTimeout(() => old.el.remove(), 400);
@@ -1393,8 +1405,8 @@
       };
 
       function scheduleReveal() {
-        const last = wordSpans[wordSpans.length - 1];
-        const lastAt = last ? last.at : lineStartAt + (lineDur || 2) * 1000;
+        let lastAt = lineStartAt;
+        for (const w of wordSpans) if (w.at > lastAt) lastAt = w.at;
         camRevealAt = Math.max(lastAt + 550, lineStartMs + (lineDur || 2) * 1000 - 1000);
         camRevealed = false;
       }
@@ -1405,9 +1417,10 @@
         if (mode !== "follow" && mode !== "stream") return;
         const wi = wordSpans.findIndex((w) => w.el === wordEl);
         const at = wi >= 0 ? wordSpans[wi].at : lineStartAt;
-        const next = wi >= 0 && wordSpans[wi + 1] ? wordSpans[wi + 1].at : null;
+        let next = null;
+        for (const w of wordSpans) if (w.at > at && (next == null || w.at < next)) next = w.at;
         const gap = next != null ? Math.max(0.05, (next - at) / 1000) : 1.2;
-        const last = wi >= 0 && wi === wordSpans.length - 1;
+        const last = wi >= 0 && !wordSpans.some((w) => w.at > at);
         const dur = mode === "stream"
           ? Math.round(linePhase === "slam" ? 190 : Math.max(280, Math.min(620, gap * 800)))
           : Math.round(Math.max(280, Math.min(620, gap * 850)));
@@ -1495,6 +1508,10 @@
         H2 = H;
         cameraEl.style.transformOrigin = "0 0";
         stage.style.transformOrigin = "0 0";
+        if (camOn() && camSectionAnim) {
+          camSectionAnim.cancel();
+          camSectionAnim = null;
+        }
         root.classList.toggle("lc-drift", s.camera === "drift" && !reduced);
         currentSec = currentSec || null;
         if (!units.length) return;
@@ -1870,6 +1887,7 @@
         lastHot = null;
         lineText = "";
         lineTheme = "fade";
+        lineChorus = false;
         const breakFast = CoreRef.fastFactor(0, s.mood !== false, mood.bpm, mood.now);
         lineFast = breakFast;
         currentSec = null;
@@ -1947,6 +1965,7 @@
         const lineStart = Number(line.t_ms) || 0;
         lineText = text;
         lineRep = line.rep || 0;
+        lineChorus = !!line.chorus;
         const gapBefore =
           index === 0 || !prev || !prev.text || lineStart - Number(prev.t_ms || 0) > 3200;
         const gapAfter = !next || !next.text || Number(next.t_ms || 0) - lineStart > 4500;
@@ -1968,13 +1987,14 @@
         const W = stage.clientWidth || window.innerWidth;
         const H = stage.clientHeight || window.innerHeight;
         const prevCamMode = lineCamMode;
-        currentSec = line.sec || null;
+        currentSec = s.choreo !== false ? line.sec || null : null;
         if (s.choreo !== false) applySectionChange(line.sec);
         else if (lastSecKey) {
           lastSecKey = "";
           setAccent();
         }
-        lineCamMode = titleLine ? "subtle" : camModeNow(line);
+        const wantedCam = camModeNow(titleLine ? null : s.choreo === false && line ? { ...line, sec: null } : line);
+        lineCamMode = titleLine && wantedCam === "stream" ? "off" : wantedCam;
         if (lineCamMode !== "follow") pendingDive = null;
         const streamRun =
           lineCamMode === "stream" && prevCamMode === "stream" && !!prev;
@@ -1985,32 +2005,27 @@
           measure: measureText,
           layout: s.layout === "auto" ? "auto" : s.layout,
           theme: s.transition,
-          stream: lineCamMode === "stream",
+          title: (track && track.title) || "",
+          stream: !titleLine && lineCamMode === "stream",
           index,
           nextSec: next && next.sec ? next.sec : null,
-          chaos:
-            ((Number(s.chaos) || 35) / 100) *
-            (0.45 +
-              (s.mood === false
-                ? 0.5
-                : mood.src
-                ? mood.intensity
-                : line.sec
-                ? { chorus: 0.85, pre: 0.65, verse: 0.4, bridge: 0.3 }[line.sec.type] || 0.5
-                : 0.5) *
-                1.1),
+          chaos: (() => {
+            const base = Math.max(0, Math.min(1, (Number(s.chaos) || 35) / 100));
+            return s.mood === false ? base : Math.min(1, base * (0.45 + (Number(mood.intensity) || 0.5) * 1.1));
+          })(),
           repetition: line.rep || 0,
           chorus: !!line.chorus,
           lastTheme: lastPickedTheme,
           mood: s.mood === false ? null : mood.now,
           adlibOnly: !!line.adlibOnly,
-          sec: line.sec || null,
+          sec: s.choreo !== false ? line.sec || null : null,
           region: s.choreo !== false,
           prevLayout: lastLayout,
           fontBias: fontBiasNow(line),
           dur: next ? Math.max(0, (Number(next.t_ms) - lineStart) / 1000) : 3,
-          first: gapBefore && !gapAfter,
-          last: gapAfter && !gapBefore,
+          first: titleLine ? true : gapBefore && !gapAfter,
+          last: titleLine ? false : gapAfter && !gapBefore,
+          splitWords: titleLine,
           k: index - blockStart,
           lowPower: s.lowPower,
         });
@@ -2176,7 +2191,7 @@
           unitEl.className = ["lc-unit", `lc-${u.font || "f-cond"}`, `lc-theme-${theme}`, ...mods.map((m) => `lc-${m}`)].join(" ");
           if (theme === "cascade") unitEl.classList.add("lc-cascade");
           if (theme === "wave") unitEl.classList.add("lc-wave");
-          if (theme === "collide" && !u.deco) unitEl.classList.add("lc-carried");
+          if (!u.deco && RTL.test(text)) unitEl.dir = "rtl";
           unitEl.style.left = `${u.x}px`;
           unitEl.style.top = `${u.y}px`;
           unitEl.style.fontSize = `${u.fs}px`;
@@ -2211,7 +2226,7 @@
               if (ev.propertyName === "clip-path" && unitEl.classList.contains("is-in")) unitEl.style.clipPath = "none";
             });
           }
-          let at = u.deco ? lineStartAt : Math.min(...u.ids.map((i) => times[i] ?? lineStart));
+          let at = u.deco ? lineStart : Math.min(...u.ids.map((i) => times[i] ?? lineStart));
           const op = u.op == null ? 1 : u.op;
 
           if (!u.deco && s.carry && !carryBlocked && !from.ex && prevCamMode !== "follow" && prevCamMode !== "stream") {
@@ -2318,7 +2333,7 @@
             ];
             r.kfDur = dur;
             r.final = fin;
-            r.at = lineStartAt;
+            r.at = lineStart;
             r.impact = { x: mid.x, y: mid.y, at: dur * 0.42 };
             r.el.classList.add("lc-carried");
             r.el.style.transform = st;
@@ -2335,7 +2350,7 @@
         if (line.adlib) {
           const note = document.createElement("div");
           note.className = "lc-adlib";
-          note.textContent = line.adlib;
+          note.textContent = `(${line.adlib})`;
           const pts = units.filter((u) => !u.deco && u.geo).map((u) => u.geo);
           const corners = [
             [0.93, 0.1],
@@ -2425,7 +2440,9 @@
             A([{ scale: 2.1, opacity: 0.2 }, { scale: 0.92, opacity: 1, offset: 0.55 }, { scale: 1 }], { duration: 650 });
             if (s.flashes !== false) {
               try {
-                glow.animate([{ opacity: 0.9, scale: 0.4 }, { opacity: 0.25, scale: 1.3 }], { duration: 650 });
+                const r = el.getBoundingClientRect();
+                const b = stage.getBoundingClientRect();
+                impactFlash(r.left + r.width / 2 - b.left, r.top + r.height / 2 - b.top);
               } catch {}
             }
             return;
@@ -2549,6 +2566,7 @@
           }
         }
         let hot = null;
+        let hotAt = -Infinity;
         let hotHold = 0;
         for (let wi = 0; wi < wordSpans.length; wi++) {
           const w = wordSpans[wi];
@@ -2556,10 +2574,15 @@
           const visible = pos + 0.12 >= at;
           const on = pos >= at;
           w.el.classList.toggle("is-on", visible);
-          if (on) {
+          if (on && at >= hotAt) {
             hot = w.el;
-            hotHold = wordSpans[wi + 1] ? Math.max(0, (wordSpans[wi + 1].at - at) / 1000) : 0;
+            hotAt = at;
           }
+        }
+        if (hot) {
+          let nextAt = Infinity;
+          for (const w of wordSpans) if (w.at > hotAt && w.at < nextAt) nextAt = w.at;
+          hotHold = Number.isFinite(nextAt) ? Math.max(0, (nextAt - hotAt) / 1000) : 0;
         }
         for (const w of wordSpans) w.el.classList.toggle("is-hot", s.wordSync && w.el === hot);
         if (hot && hot !== lastHot) {
@@ -2572,6 +2595,10 @@
             aimLight(hot);
           }
           requestAnimationFrame(ensureCurrentVisible);
+        }
+        if (lineEl && now - lastAimAt > 700) {
+          lastAimAt = now;
+          aimLight(hot);
         }
         if (hot && now - lastVisibilityAt > 120) {
           lastVisibilityAt = now;
@@ -2618,7 +2645,10 @@
           if (my !== lyricsToken || die()) return;
           lyrics = res || null;
           if (lyrics && lyrics.synced && CoreRef.prepLines) {
-            const synced = CoreRef.prepLines(lyrics.synced, tk.duration_ms || 0);
+            const merged = lyrics.synced.map((L) =>
+              L && L.alt ? { ...L, text: `${L.text} ${L.alt}`.trim(), words: null } : L
+            );
+            const synced = CoreRef.prepLines(merged, tk.duration_ms || 0);
             const last = synced.length ? Number(synced[synced.length - 1].t_ms) || 0 : 0;
             lyrics = { ...lyrics, synced, spanMs: last > 0 ? last + 4000 : 0 };
           }
@@ -2651,34 +2681,44 @@
       }
 
       async function ensureCover(t) {
-        if (!t || t.art || t._coverPending || !t.title) return;
-        t._coverPending = true;
+        if (!t || t.art || !t.title || !trackKey) return;
+        const key = trackKey;
+        if (coverPendingKey === key || coverTriedKey === key) return;
+        coverPendingKey = key;
         try {
           const c = await ctx.native.mediaCoverLookup(t.title, t.artist, t.duration_ms || 0);
-          if (c && track === t && c.art) {
-            t.art = c.art;
-            t.accent = c.accent || t.accent;
-            t.secondary = c.secondary || t.secondary;
+          if (c && c.art && trackKey === key && track) {
+            track.art = c.art;
+            track.accent = c.accent || track.accent;
+            track.secondary = c.secondary || track.secondary;
+            coverTriedKey = key;
             setAccent();
             setBackground();
           }
         } catch {
           /* artwork is optional */
+        } finally {
+          if (coverPendingKey === key) coverPendingKey = "";
         }
       }
 
       async function ensurePalette(t) {
-        if (!t || t.accent || !t.art || !/^https?:/i.test(t.art) || t._palettePending) return;
-        t._palettePending = true;
+        if (!t || t.accent || !t.art || !/^https?:/i.test(t.art) || !trackKey) return;
+        const key = trackKey;
+        if (palettePendingKey === key || paletteTriedKey === key) return;
+        palettePendingKey = key;
         try {
           const p = await ctx.native.spotifyCoverPalette(t.art);
-          if (p && track === t) {
-            t.accent = p.accent || "";
-            t.secondary = p.secondary || "";
+          if (p && trackKey === key && track) {
+            track.accent = p.accent || "";
+            track.secondary = p.secondary || "";
+            paletteTriedKey = key;
             setAccent();
           }
         } catch {
           /* palette is optional */
+        } finally {
+          if (palettePendingKey === key) palettePendingKey = "";
         }
       }
 
@@ -2697,6 +2737,10 @@
           changeCount++;
           trackKey = key;
           track = next;
+          coverPendingKey = "";
+          coverTriedKey = "";
+          palettePendingKey = "";
+          paletteTriedKey = "";
           lastLayout = "";
           lastSecKey = "";
           currentSec = null;
@@ -2943,9 +2987,9 @@
 
       function audioBaseGlow() {
         const R = Math.max(0, Math.min(1, (Number(s.reactivity) || 0) / 100));
-        const scn = CoreRef.sceneFor ? CoreRef.sceneFor(currentSec && currentSec.type) : null;
+        const scn = s.choreo !== false && CoreRef.sceneFor ? CoreRef.sceneFor(currentSec && currentSec.type) : null;
         const heat = Math.min(1, audio.dist * 1.6);
-        const chorus = currentSec && currentSec.type === "chorus" ? 0.12 : 0;
+        const chorus = lineChorus ? 0.12 : 0;
         const brk = lineText ? 0 : -0.05;
         const lm = scn ? scn.light : 1;
         return Math.min(
@@ -2955,36 +2999,36 @@
       }
 
       function unitPulse(kf, duration, easing) {
-        for (const u of units) {
-          if (!u.el || u.el.style.visibility === "hidden") continue;
-          try {
-            u.el.animate(kf, { duration, easing: easing || "cubic-bezier(.2,.8,.3,1)" });
-          } catch {}
-        }
+        if (!lineEl) return;
+        try {
+          lineEl.animate(kf, { duration, easing: easing || "cubic-bezier(.2,.8,.3,1)" });
+        } catch {}
       }
 
       // Original collide impact: the accent light snaps to the meeting point and
       // flashes, and every settled word gets a 1.05 -> 1 settle pulse.
       function impactFlash(x, y) {
-        if (reduced || s.glow === false) return;
+        if (reduced) return;
         try {
-          glow.style.transition = "none";
-          glow.style.left = `${x.toFixed(1)}px`;
-          glow.style.top = `${y.toFixed(1)}px`;
-          void glow.offsetWidth;
-          glow.style.transition = "";
-          if (s.flashes !== false) {
-            glow.animate(
-              [
-                { opacity: 1, scale: 0.4 },
-                { opacity: Math.max(0.25, audioBaseGlow()), scale: 1.3 },
-              ],
-              { duration: 650, easing: "cubic-bezier(.1,.8,.3,1)" }
-            );
-            for (const u of units) {
-              if (!u.on || u.kf) continue;
-              u.el.animate([{ scale: 1.05 }, { scale: 1 }], { duration: 180 });
+          if (s.glow !== false) {
+            glow.style.transition = "none";
+            glow.style.left = `${x.toFixed(1)}px`;
+            glow.style.top = `${y.toFixed(1)}px`;
+            void glow.offsetWidth;
+            glow.style.transition = "";
+            if (s.flashes !== false) {
+              glow.animate(
+                [
+                  { opacity: 1, scale: 0.4 },
+                  { opacity: Math.max(0.25, audioBaseGlow()), scale: 1.3 },
+                ],
+                { duration: 650, easing: "cubic-bezier(.1,.8,.3,1)" }
+              );
             }
+          }
+          for (const u of units) {
+            if (!u.on || u.kf) continue;
+            u.el.animate([{ scale: 1.05 }, { scale: 1 }], { duration: 180 });
           }
         } catch {}
       }
@@ -3004,7 +3048,7 @@
       }
 
       function runAudioEvents(now) {
-        if (reduced || s.lowPower || s.reactivity < 10) return;
+        if (!track || !track.playing || reduced || s.lowPower || s.reactivity < 10) return;
         const R = Math.max(0, Math.min(1, (Number(s.reactivity) || 0) / 100));
         // Only an explicit subtle/tiktok camera may pulse; Auto must stay still.
         const camBeat = s.camera === "subtle" || s.camera === "vertical";
@@ -3029,23 +3073,42 @@
       }
 
       function aimLight(el) {
-        if (!el || reduced || !s.glow) return;
+        if (!s.glow) return;
         try {
-          const r = el.getBoundingClientRect();
           const b = stage.getBoundingClientRect();
-          if (!r.width || !b.width) return;
+          if (!b.width) return;
+          const live = units.filter((u) => !u.deco && u.el && u.on);
+          let cx = 0;
+          let cy = 0;
+          let n = 0;
+          for (const u of live) {
+            const r = u.el.getBoundingClientRect();
+            if (!r.width) continue;
+            cx += r.left + r.width / 2 - b.left;
+            cy += r.top + r.height / 2 - b.top;
+            n++;
+          }
+          if (!n && el) {
+            const r = el.getBoundingClientRect();
+            if (!r.width) return;
+            cx = r.left + r.width / 2 - b.left;
+            cy = r.top + r.height / 2 - b.top;
+            n = 1;
+          }
+          if (!n) return;
           const sz = Math.round(Math.max(b.height * 1.7, 700));
           if (sz !== lastLightSize) {
             lastLightSize = sz;
             glow.style.width = `${sz}px`;
             glow.style.height = `${sz}px`;
           }
-          glow.style.left = `${(r.left + r.width / 2 - b.left).toFixed(1)}px`;
-          glow.style.top = `${(r.top + r.height / 2 - b.top).toFixed(1)}px`;
+          glow.style.left = `${(cx / n).toFixed(1)}px`;
+          glow.style.top = `${(cy / n).toFixed(1)}px`;
         } catch {}
       }
 
       function updateAudioVisuals(now) {
+        updateMoodNow();
         if (root.classList.contains("lc-degraded")) return;
         if (!s.glow) {
           glow.style.opacity = "0";
@@ -3053,14 +3116,13 @@
           return;
         }
         const R = s.reactivity < 10 ? 0 : Math.max(0, Math.min(1, (Number(s.reactivity) || 0) / 100));
-        updateMoodNow();
         if (!R || !track || !track.playing) {
           glow.style.opacity = "0";
           bg.style.opacity = "";
           return;
         }
         glow.style.opacity = String(audioBaseGlow());
-        const scn = CoreRef.sceneFor ? CoreRef.sceneFor(currentSec && currentSec.type) : null;
+        const scn = s.choreo !== false && CoreRef.sceneFor ? CoreRef.sceneFor(currentSec && currentSec.type) : null;
         const heat = Math.min(1, audio.dist * 1.6);
         bg.style.opacity = String(
           Math.min(1, (0.42 + audio.low * 0.25 * R + heat * 0.2 * R) * (scn ? scn.bg : 1))
@@ -3239,8 +3301,8 @@
         const btn = e.target.closest?.("[data-lc]");
         if (!btn) return;
         const action = btn.dataset.lc;
-        if (action === "earlier") nudge(-100);
-        else if (action === "later") nudge(100);
+        if (action === "earlier") nudge(100);
+        else if (action === "later") nudge(-100);
         else if (action === "reset") {
           if (track) {
             const key = window.LyricsUtil.trackKey(track);

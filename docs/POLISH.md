@@ -239,6 +239,20 @@ Fixed in this pass:
   Per-word `text-shadow`/`will-change`, the full-screen glow blur, HUD backdrop filters
   and full-screen blend modes were removed; these were the main WebView2 GPU/layer
   memory hotspots compared with the wallpaper's small textures.
+- Word-timed lyrics now use the original millisecond span (`n * 420 ms`, 5 s tail), so
+  plain LRC words land across the line instead of all at once.
+- Follow camera now measures each rotated non-deco unit (not the union box), restores the
+  >=4-word/2 s gate, cuts to the first framing, and pulls back to the whole line at the end.
+  The old chorus-force, invented travel-in and 120 ms recenter fight are gone.
+- Fixed collide becoming a hard cut: the carry class was suppressing every collision
+  keyframe. Title lines use the original hero/diagonal first-line layout, stream RTL is
+  mirrored with `dir="rtl"`, and stream path coordinates are no longer clamped.
+- Choreography-off now really removes section layouts/camera/light bias; font bias and
+  chaos use mood intensity only. Ad-libs are back to the mono lowercase side-note style.
+- Async mood/cover/palette results survive the 500 ms track-object replacement by keying
+  on the track; earlier/later buttons now advance the right direction.
+- Audio pulses animate the composed line, the light aims at the live-word centroid, and
+  boom words send the light to the word. Hot words keep their designed fill.
 - Audio reactivity defaults to **0**. Slider values 1–9 are treated as off so a tiny
   non-zero value cannot trigger full-strength kick/drop pulses or word FX.
 - Beat visuals are capped to one pulse per 900 ms, preventing double-time kick detection

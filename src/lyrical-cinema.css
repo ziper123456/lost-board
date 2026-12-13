@@ -8,7 +8,7 @@
   bottom: 0;
   overflow: hidden;
   background: #050507;
-  color: #fff;
+  color: #f4f1ea;
   isolation: isolate;
   --lc-accent: #ff9a62;
   --lc-accent-2: #ffd6a5;
@@ -133,7 +133,16 @@
   inset: 0;
   transform-origin: 0 0;
   will-change: transform;
+  animation: lc-cam-drift 40s ease-in-out infinite alternate;
 }
+
+@keyframes lc-cam-drift {
+  from { rotate: -0.6deg; scale: 1; }
+  to { rotate: 0.6deg; scale: 1.012; }
+}
+
+.lc-app.lc-lowpower .lc-camera,
+.lc-app.lc-reduced .lc-camera { animation: none; }
 
 .lc-app.lc-reduced .lc-stage { transition: none; }
 
@@ -162,6 +171,9 @@
   transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.5s ease,
     clip-path 0.5s ease;
 }
+
+.lc-unit[dir="rtl"],
+.lc-unit[dir="rtl"] * { letter-spacing: 0 !important; }
 
 .lc-app.lc-reduced .lc-unit { transition: opacity 0.2s linear; }
 
@@ -210,9 +222,9 @@
 .lc-f-mono { font-family: Consolas, "Cascadia Mono", "MS Gothic", "SimHei", monospace; text-transform: uppercase; letter-spacing: 0.35em; font-weight: 400; }
 
 .lc-acc { color: var(--lc-accent); }
-.lc-outline { color: transparent; -webkit-text-stroke: max(1.5px, 0.018em) rgba(255, 255, 255, 0.92); }
+.lc-outline { color: transparent; -webkit-text-stroke: max(1.5px, 0.018em) #f4f1ea; }
 .lc-outline.lc-acc { -webkit-text-stroke-color: var(--lc-accent); }
-.lc-ghost { color: transparent; -webkit-text-stroke: max(1px, 0.012em) rgba(255, 255, 255, 0.7); }
+.lc-ghost { color: transparent; -webkit-text-stroke: max(1px, 0.012em) #f4f1ea; }
 .lc-mirror-text { display: inline-block; transform: scaleY(-1); -webkit-mask-image: linear-gradient(to top, #000, transparent 85%); }
 
 .lc-w {
@@ -222,7 +234,7 @@
 }
 
 .lc-w.is-on { opacity: 1; }
-.lc-w.is-hot { color: var(--lc-accent); text-shadow: 0 0 var(--lc-glow, 0.12em) var(--lc-accent); }
+.lc-w.is-hot { text-shadow: 0 0 var(--lc-glow, 0.12em) color-mix(in srgb, var(--lc-accent) 70%, transparent); }
 
 .lc-carried .lc-w { opacity: 0.4; }
 .lc-carried .lc-w.is-on { opacity: 1; }
@@ -461,11 +473,14 @@
   right: 4%;
   bottom: 16%;
   max-width: 34%;
-  font-family: Georgia, "Times New Roman", serif;
-  font-style: italic;
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-style: normal;
   font-size: clamp(14px, 2.1vmin, 30px);
-  color: rgba(255, 255, 255, 0.55);
+  letter-spacing: 0.2em;
+  text-transform: lowercase;
+  color: inherit;
   text-align: right;
+  opacity: 0.55;
   pointer-events: none;
 }
 
@@ -564,7 +579,7 @@
   z-index: 9;
 }
 
-.lc-app.lc-pause-dim .lc-stage { opacity: 0.6; transition: opacity 0.4s ease; }
+.lc-app.lc-pause-dim .lc-stage { opacity: 0.32; transition: opacity 0.4s ease; }
 
 .lc-app.lc-drift .lc-stage { animation: lc-drift 44s ease-in-out infinite alternate; }
 .lc-app.lc-reduced .lc-stage { animation: none; }

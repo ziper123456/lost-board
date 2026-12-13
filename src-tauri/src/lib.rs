@@ -2868,10 +2868,12 @@ fn parse_word_tags(raw: &str) -> Option<Vec<LyricWord>> {
             }
         }
         if !text.is_empty() {
-            out.push(LyricWord {
-                t_ms: *t,
-                text,
-            });
+            for word in text.split_whitespace() {
+                out.push(LyricWord {
+                    t_ms: *t,
+                    text: word.to_string(),
+                });
+            }
         }
     }
     if out.is_empty() {
@@ -2934,9 +2936,6 @@ fn parse_lrc(raw: &str) -> Vec<LyricsLine> {
             ),
             None => (line_text.trim().to_string(), None),
         };
-        if text.is_empty() {
-            continue;
-        }
         for t in stamps {
             let t = (t as i64 + offset_ms).max(0) as u64;
             out.push(LyricsLine {
@@ -6886,8 +6885,11 @@ mod srs_tests {
         assert_eq!(shifted.len(), 1);
         assert_eq!(shifted[0].t_ms, 2500);
 
-        // Metadata-only lines and empty lyric lines are dropped.
-        assert!(parse_lrc("[ar:Only]\n[00:03.00]\n").is_empty());
+        // Metadata-only lines are dropped; timestamped blank lines are kept so
+        // the player can render the original designed instrumental break.
+        let blank = parse_lrc("[ar:Only]\n[00:03.00]\n");
+        assert_eq!(blank.len(), 1);
+        assert!(blank[0].text.is_empty());
         // 1- and 3-digit fractions.
         assert_eq!(parse_lrc("[00:01.5]a")[0].t_ms, 1500);
         assert_eq!(parse_lrc("[00:01.123]a")[0].t_ms, 1123);

@@ -62,14 +62,11 @@
     for (const c of String(t)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
     return h >>> 0;
   };
-  const seeded = (seed) => {
+  const seeded = (seed) => () => {
     seed = seed + 0x6d2b79f5 | 0;
-    return () => {
-      let t = (seed = (seed + 0x6d2b79f5) | 0);
-      t = Math.imul(t ^ (t >>> 15), t | 1);
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
+    let t = Math.imul(seed ^ (seed >>> 15), seed | 1);
+    t = t + Math.imul(t ^ (t >>> 7), t | 61) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 
   function fallbackMeasure(text, font) {
@@ -128,7 +125,7 @@
   function compStream(words, ctx) {
     let P = STREAM.path;
     if (!P) {
-      const h = hashStr((ctx.text || "") + "|path" + (ctx.index || 0)) >>> 0;
+      const h = hashStr((ctx.title || ctx.text) + "|path" + (ctx.index || 0)) >>> 0;
       const phase = ["right", "diag", "right", "down"][h % 4];
       P = STREAM.path = {
         x: 0,
@@ -341,8 +338,6 @@
       P.y = cy;
     }
     P.ex = Math.max(P.ex || -1e9, ...us.map((u) => u.x + (u.r === 90 ? u.fs * 0.5 : (measure(words[u.ids[0]], font).w * u.fs) / 200)));
-    P.x = Math.max(-W * 0.4, Math.min(W * 2.2, P.x));
-    P.y = Math.max(-H * 0.2, Math.min(H * 4, P.y));
     return { units: us, phase: ph, wheel };
   }
 
@@ -898,8 +893,9 @@ function compRing(words){
     if (chaosEff > 0 && n >= 3 && !(ctx.dur && ctx.dur < 1.5) && h % 100 < chaosEff * 100) {
       const pool = ["zigzag", "cross", "frame", "tower", "chaos"].filter(fits);
       if (pool.length) {
-        let L = pool[(h >>> 8) % pool.length];
-        if (L === prevLayout && pool.length > 1) L = pool[((h >>> 8) + 1) % pool.length];
+        const cj = (h >>> 8) + (ctx.rep || 0);
+        let L = pool[cj % pool.length];
+        if (L === prevLayout && pool.length > 1) L = pool[(cj + 1) % pool.length];
         return L;
       }
     }
@@ -1243,12 +1239,12 @@ function compRing(words){
         fin.push({ t_ms: L.t_ms + said * 1000, text: "", inst: true });
       }
     });
-    return fin.filter((L) => !durationMs || L.t_ms < durationMs + 15000);
+    return fin;
   }
 
   function composeLine(text, opts) {
     const o = opts || {};
-    const words = tokenize(text);
+    const words = o.splitWords ? String(text || "").split(/\s+/).filter(Boolean) : tokenize(text);
     if (!words.length) return { layout: "", units: [], words: [] };
     const baseW = Number(o.W) || 1920;
     const baseH = Number(o.H) || 1080;
@@ -1264,12 +1260,23 @@ function compRing(words){
       try {
         const streamed = compStream(words, {
           text,
+          title: o.title || "",
           index: o.index || 0,
           section: o.sec,
           nextSection: o.nextSec,
           fontBias: o.fontBias,
         });
         const units = streamed.units;
+        if (RTL.test(text)) {
+          for (const u of units) {
+            u.x = W - u.x;
+            if (u.r) u.r = -u.r;
+            if (u.from) {
+              u.from.x = W - u.from.x;
+              if (u.from.r) u.from.r = -u.from.r;
+            }
+          }
+        }
         const theme = resolveTheme(
           pickTransition(text, o.theme || "mixed", o.repetition || 0, o.lastTheme, o.lowPower, o.region === false ? null : o.sec, o.mood, o.chorus),
           text
@@ -1449,7 +1456,7 @@ function compRing(words){
   }
 
   function wordTimes(words, t0, t1) {
-    const span = Math.min((t1 - t0) * 0.72, words.length * 0.42);
+    const span = Math.min((t1 - t0) * 0.72, words.length * 420);
     const wt = words.map((w) => w.length + 2);
     const tot = wt.reduce((a, b) => a + b, 0);
     let acc = 0;
@@ -1478,8 +1485,9 @@ function compRing(words){
   function wordTimesForLine(line, nextLine, words) {
     if (!line) return [];
     const t0 = Number(line.t_ms) || 0;
-    const t1 = nextLine ? Number(nextLine.t_ms) || t0 + 2400 : t0 + 2400;
-    if (Array.isArray(line.words) && line.words.length > 1) {
+    const t1 = nextLine ? Number(nextLine.t_ms) || t0 + 5000 : t0 + 5000;
+    const tokens = words || tokenize(line.text || "");
+    if (Array.isArray(line.words) && line.words.length === tokens.length && line.words.length > 1) {
       const times = line.words.map((w) => (typeof w === "number" ? w : Number(w.t_ms) || 0));
       let spread = false;
       for (let i = 1; i < times.length; i++) {
