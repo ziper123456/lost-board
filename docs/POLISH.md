@@ -220,6 +220,10 @@ Fixed in this pass:
 - Default accent/background/pause migration.
 - Title cleaning suffix, mood retry and autosync pause reset.
 - Three-colour blob palette, light size targeting.
+- Idle/pause rebuild loop eliminated; paused playback now shows the clock instead of
+  rebuilding and clearing a line every frame.
+- Current-line visibility guard recenters the active word if a camera transform leaves it
+  outside the safe viewport.
 
 Accepted functional equivalents (not pixel-identical):
 

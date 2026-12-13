@@ -295,6 +295,10 @@
       let healthBadAt = 0;
       let lastLyricsRetry = 0;
       let degradedTicks = 0;
+      let lastBuildInfo = null;
+      let lastTickInfo = null;
+      let idleMode = false;
+      let lastBuildError = "";
       let hiddenNotice = false;
       let lastSpotify = null;
       let idleSince = performance.now();
@@ -700,6 +704,7 @@
           !!(lyrics && lyrics.synced && lyrics.synced.length) &&
           nowMs - idleSince < 300000;
         const idle = !!(s.idleClock && nowMs - idleSince > 3000 && (!track || (paused && !dimHold)));
+        idleMode = idle;
         const bigClock = idle;
         idleClockEl.hidden = !bigClock;
         if (bigClock) {
@@ -751,7 +756,10 @@
             syncOnsets.length
           }  heals ${healthHeals}`,
           `cam ${lineCamMode}/${camShot}  canvas ${canvasLive.length}  stream ${streamLive.length}`,
-        ].join("\n");
+          lastBuildError ? `error ${lastBuildError.slice(0, 80)}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n");
       }
 
       function healthTick() {
@@ -1637,6 +1645,30 @@
         setTimeout(() => outgoing.remove(), dur + 80);
       }
 
+      function ensureCurrentVisible() {
+        if (!lineEl || !units.length) return;
+        const sr = stage.getBoundingClientRect();
+        if (!sr.width) return;
+        const active =
+          lineEl.querySelector(".lc-w.is-hot") ||
+          lineEl.querySelector(".lc-w.is-on") ||
+          (units[0] && units[0].el);
+        if (!active) return;
+        const r = active.getBoundingClientRect();
+        const margin = Math.min(sr.width, sr.height) * 0.06;
+        if (
+          r.right < sr.left + margin ||
+          r.left > sr.right - margin ||
+          r.bottom < sr.top + margin ||
+          r.top > sr.bottom - margin
+        ) {
+          const u = units.find((x) => x.el === active || x.el.contains(active));
+          if (u && u.geo) {
+            setCamera(W2 / 2 - u.geo.x * camZ, H2 / 2 - u.geo.y * camZ, camZ, false, 220);
+          }
+        }
+      }
+
       function applyDiveReveal() {
         if (!pendingDive || !lineEl) {
           pendingDive = null;
@@ -1755,6 +1787,7 @@
           ? { t_ms: -1e9, text: track.title, sec: null, rep: 0, words: null }
           : lyrics.synced[index];
         if (!line) return;
+        lastBuildInfo = { index, t: Number(line.t_ms), text: String(line.text || "").slice(0, 24), titleLine };
         const next = titleLine ? null : lyrics.synced[index + 1];
         const prev = titleLine ? null : lyrics.synced[index - 1];
         const text = line.text || "";
@@ -2125,6 +2158,7 @@
         lineIndex = index;
         applyCamera(W, H);
         applyDiveReveal();
+        requestAnimationFrame(ensureCurrentVisible);
         lineIndex = index;
       }
 
@@ -2223,6 +2257,13 @@
         const jumped = jumpedForward || jumpedBack;
         if (jumped) resetAutoSync();
         lastPos = pos;
+        if (idleMode) {
+          if (lineEl) clearStage();
+          updateAudioVisuals(now);
+          renderHud();
+          renderDebugHud(now);
+          return;
+        }
         if (lyrics && lyrics.synced && lyrics.synced.length) {
           const lead = 0.5;
           let idx = -1;
@@ -2238,10 +2279,16 @@
             if (cur && pos > cur.t_ms - 800) idx = lineIndex;
           }
           if (idx !== lineIndex) {
-            if (idx >= 0) buildLine(idx);
-            else if (track && track.title && !hiddenNotice) buildLine(-1);
-            else clearStage();
+            try {
+              if (idx >= 0) buildLine(idx);
+              else if (track && track.title && !hiddenNotice) buildLine(-1);
+              else clearStage();
+            } catch (e) {
+              lastBuildError = String(e);
+              clearStage();
+            }
           }
+          lastTickInfo = { pos: Math.round(pos), idx, lineIndex, len: lyrics.synced.length, first: Number(lyrics.synced[0] && lyrics.synced[0].t_ms) };
         } else if (track && track.title && !hiddenNotice) {
           if (lineIndex !== -1) buildLine(-1);
         } else if (!track && lineEl) {
@@ -2305,6 +2352,7 @@
             lastAimAt = now;
             aimLight(hot);
           }
+          requestAnimationFrame(ensureCurrentVisible);
         }
         updateAudioVisuals(now);
         renderHud();
@@ -2552,6 +2600,29 @@
             idleSince = performance.now() - 4000;
             if (track) track = { ...track, playing: false };
             renderHud();
+          },
+          tickInfo() {
+            return { tick: lastTickInfo, build: lastBuildInfo, lineIndex, error: lastBuildError };
+          },
+          lyricsDump() {
+            return (lyrics && lyrics.synced ? lyrics.synced : []).map((l, i) => ({
+              i,
+              t: l.t_ms,
+              text: l.text,
+              inst: !!l.inst,
+            }));
+          },
+          trackState() {
+            return track
+              ? {
+                  title: track.title,
+                  artist: track.artist,
+                  playing: !!track.playing,
+                  position: Number(track.position_ms) || 0,
+                  duration: Number(track.duration_ms) || 0,
+                  source: track.source || "",
+                }
+              : null;
           },
           setBackground(mode) {
             s.background = String(mode || "art");
