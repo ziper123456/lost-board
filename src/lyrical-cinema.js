@@ -207,6 +207,9 @@
       let lineTheme = "fade";
       let lastPickedTheme = "";
       let lineStartAt = 0;
+      let lineStartMs = 0;
+      let camRevealAt = 0;
+      let camRevealed = false;
       let units = [];
       let wordSpans = [];
       let lastHot = null;
@@ -297,6 +300,10 @@
       let unlistenSpectrum = null;
       let animation = 0;
       let lastArt = "";
+      let softArtSrc = "";
+      let softArtBg = "";
+      let softCoverArt = "";
+      let softArtPending = "";
       let lastClockKey = "";
       let frameAvg = 16;
       let lastFrame = 0;
@@ -639,6 +646,72 @@
         }
       }
 
+      function setBgFallback() {
+        const accent = (s.autoAccent && track && track.accent) || s.accent;
+        const second = (track && track.secondary) || accent;
+        bg.style.backgroundImage = `radial-gradient(80% 80% at 50% 20%, ${accent}44, ${s.bgColor || "#0f0f14"} 70%)`;
+        bg.style.backgroundColor = "transparent";
+      }
+
+      function applySoftArt() {
+        if (!track || !track.art || softArtSrc !== track.art || !softArtBg) return;
+        if (softCoverArt) cover.style.backgroundImage = `url("${softCoverArt}")`;
+        const mode = s.background || "art";
+        if (mode === "art" || mode === "drift") {
+          bg.style.backgroundImage = `url("${softArtBg}")`;
+          bg.style.backgroundColor = "#050507";
+        }
+      }
+
+      // Original softBg(): 12px palette source -> ~64px blurred texture. Keeping
+      // the album art as a tiny data URL avoids a full-resolution blurred layer.
+      function softenArt(src) {
+        if (!src || softArtPending === src) return;
+        softArtPending = src;
+        const img = new Image();
+        img.decoding = "async";
+        img.onload = () => {
+          if (softArtPending === src) softArtPending = "";
+          if (!alive || !track || track.art !== src) return;
+          try {
+            const small = document.createElement("canvas");
+            small.width = small.height = 12;
+            const sx = small.getContext("2d");
+            if (!sx) return;
+            sx.filter = "saturate(1.5)";
+            sx.drawImage(img, 0, 0, 12, 12);
+
+            const bh = Math.max(16, Math.round(64 * (window.innerHeight / Math.max(1, window.innerWidth))));
+            const soft = document.createElement("canvas");
+            soft.width = 64;
+            soft.height = bh;
+            const bx = soft.getContext("2d");
+            if (!bx) return;
+            bx.imageSmoothingEnabled = true;
+            bx.imageSmoothingQuality = "high";
+            bx.filter = "blur(3px)";
+            bx.drawImage(small, -6, -6, soft.width + 12, soft.height + 12);
+            softArtBg = soft.toDataURL("image/jpeg", 0.82);
+
+            const coverCanvas = document.createElement("canvas");
+            coverCanvas.width = coverCanvas.height = 128;
+            const cx = coverCanvas.getContext("2d");
+            if (cx) {
+              cx.imageSmoothingEnabled = true;
+              cx.imageSmoothingQuality = "high";
+              cx.drawImage(img, 0, 0, 128, 128);
+              softCoverArt = coverCanvas.toDataURL("image/jpeg", 0.86);
+            }
+            softArtSrc = src;
+            applySoftArt();
+          } catch {}
+        };
+        img.onerror = () => {
+          if (softArtPending === src) softArtPending = "";
+        };
+        img.src = src;
+      }
+
       function setBackground() {
         if (!track) return;
         bg.classList.remove("lc-bg-anim", "lc-bg-drift");
@@ -647,38 +720,44 @@
         const second = track.secondary || accent;
         const mode = s.background || "art";
         renderBlobs(mode);
+        if (track.art) {
+          lastArt = track.art;
+          if (softArtSrc !== track.art) softenArt(track.art);
+        } else {
+          lastArt = "";
+          softArtSrc = "";
+          softArtBg = "";
+          softCoverArt = "";
+          softArtPending = "";
+          cover.style.backgroundImage = "none";
+        }
         if (mode === "solid") {
           bg.style.backgroundImage = "none";
-          bg.style.background = s.bgColor || "#0f0f14";
+          bg.style.backgroundColor = s.bgColor || "#0f0f14";
           return;
         }
         if (mode === "color") {
-          bg.style.backgroundImage = "none";
-          bg.style.background = `linear-gradient(160deg, ${accent}55, ${s.bgColor || "#0f0f14"} 72%)`;
+          bg.style.backgroundImage = `linear-gradient(160deg, ${accent}55, ${s.bgColor || "#0f0f14"} 72%)`;
+          bg.style.backgroundColor = "transparent";
           return;
         }
         if (mode === "gradient") {
-          bg.style.backgroundImage = "none";
-          bg.style.background = `radial-gradient(90% 90% at 50% 12%, ${accent}66, ${second}22 45%, ${s.bgColor || "#0f0f14"} 78%)`;
+          bg.style.backgroundImage = `radial-gradient(90% 90% at 50% 12%, ${accent}66, ${second}22 45%, ${s.bgColor || "#0f0f14"} 78%)`;
+          bg.style.backgroundColor = "transparent";
           return;
         }
         if (mode === "anim") {
-          bg.style.backgroundImage = "none";
-          bg.style.background = `radial-gradient(60% 70% at 25% 30%, ${accent}55, transparent 70%), radial-gradient(55% 65% at 78% 70%, ${second}44, transparent 72%), ${s.bgColor || "#0f0f14"}`;
+          bg.style.backgroundImage = `radial-gradient(60% 70% at 25% 30%, ${accent}55, transparent 70%), radial-gradient(55% 65% at 78% 70%, ${second}44, transparent 72%), ${s.bgColor || "#0f0f14"}`;
+          bg.style.backgroundColor = "transparent";
           bg.classList.add("lc-bg-anim");
           return;
         }
-        if (track.art) {
-          if (track.art !== lastArt || !bg.style.backgroundImage.startsWith("url(")) {
-            lastArt = track.art;
-            bg.style.backgroundImage = `url("${track.art.replace(/"/g, '\\"')}")`;
-            cover.style.backgroundImage = bg.style.backgroundImage;
-          }
-          if (mode === "drift") bg.classList.add("lc-bg-drift");
+        if (mode === "drift") bg.classList.add("lc-bg-drift");
+        if (track.art && softArtSrc === track.art && softArtBg) {
+          applySoftArt();
         } else {
-          lastArt = "";
           bg.style.backgroundImage = "none";
-          bg.style.background = `radial-gradient(80% 80% at 50% 20%, ${accent}44, ${s.bgColor || "#0f0f14"} 70%)`;
+          setBgFallback();
         }
       }
 
@@ -966,7 +1045,7 @@
         const base = { verse: 0.25, pre: 0.4, chorus: 0.6, bridge: 0.3 }[sec] ?? 0.35;
         const amt = Math.max(0, Math.min(100, Number(s.cameraAmount) || 50)) / 50;
         const want = Math.min(1, base * amt);
-        const h = (CoreRef.hashStr((lineText || "") + "|cam|" + (lineRep || 0)) % 1000) / 1000;
+        const h = (CoreRef.hashStr((lineText || "").toLowerCase() + "|cam|" + (lineRep || 0)) % 1000) / 1000;
         const prev = camLastLine === lineIndex - 1 && sec !== "chorus";
         const ok = !prev && h < want;
         if (ok) camLastLine = lineIndex;
@@ -993,32 +1072,31 @@
         return { x0, x1, y0, y1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, bw: x1 - x0, bh: y1 - y0 };
       }
 
-      function clampCameraTarget(tx, ty, scale) {
-        const box = cameraBox();
-        if (!box || !Number.isFinite(tx) || !Number.isFinite(ty)) return { tx, ty };
-        const s = Math.max(0.05, scale || 1);
-        const margin = Math.min(W2 || 1, H2 || 1) * 0.045;
-        let nx = tx;
-        let ny = ty;
-        const left = tx + box.x0 * s;
-        const right = tx + box.x1 * s;
-        if (box.bw * s <= W2 - margin * 2) {
-          if (left < margin) nx += margin - left;
-          else if (right > W2 - margin) nx -= right - (W2 - margin);
-        } else {
-          const cx = tx + box.cx * s;
-          nx += W2 / 2 - cx;
+      // Original followZ uses each non-deco unit's rotated footprint, not the
+      // union of the whole line. Union boxes made stacked layouts fail the Z gate.
+      function followZoom() {
+        let Z = 1.6;
+        const rw = lineBox ? lineBox.w : W2;
+        const rh = lineBox ? lineBox.h : H2;
+        for (const u of units) {
+          if (u.deco || !u.el || u.el.classList.contains("lc-ghost")) continue;
+          const w = u.el.offsetWidth;
+          const h = u.el.offsetHeight;
+          if (!w || !h) continue;
+          const a = Math.abs(((u.geo && u.geo.r) || 0) * Math.PI) / 180;
+          const c = Math.cos(a);
+          const sn = Math.sin(a);
+          const bw = w * c + h * sn;
+          const bh = w * sn + h * c;
+          Z = Math.min(Z, (rw * 0.8) / Math.max(1, bw), (rh * 0.62) / Math.max(1, bh));
         }
-        const top = ty + box.y0 * s;
-        const bottom = ty + box.y1 * s;
-        if (box.bh * s <= H2 - margin * 2) {
-          if (top < margin) ny += margin - top;
-          else if (bottom > H2 - margin) ny -= bottom - (H2 - margin);
-        } else {
-          const cy = ty + box.cy * s;
-          ny += H2 / 2 - cy;
-        }
-        return { tx: nx, ty: ny };
+        return Math.max(0, Math.min(1.6, Z));
+      }
+
+      function lineCenter() {
+        return lineBox
+          ? { x: lineBox.x + lineBox.w / 2, y: lineBox.y + lineBox.h / 2 }
+          : { x: W2 / 2, y: H2 / 2 };
       }
 
       function setCamera(tx, ty, scale, instant, dur) {
@@ -1036,10 +1114,11 @@
 
       // Shot selection mirrors the original: path layouts open up, stacked layouts
       // crane, single-row lines dolly, everything else follows the hot word.
-      function pickShot(layout, us, W, H) {
+      function pickShot(layout, us, W, H, offsetY) {
         const path = ["arc", "spiral", "wave", "climb", "banners", "fan", "zigzag", "chaos", "diag"];
         const stacked = ["stack", "caps", "pyramid", "diamond", "typewriter", "quote", "sandwich", "stair", "column", "tilt", "tower", "headline", "split", "grid"];
-        const rows = new Set(us.filter((u) => !u.deco).map((u) => Math.round((u.y || 0) / (H * 0.08)))).size;
+        const oy = Number(offsetY) || 0;
+        const rows = new Set(us.filter((u) => !u.deco).map((u) => Math.round(((u.y || 0) - oy) / (H * 0.08)))).size;
         const h = CoreRef.hashStr((lineText || "") + "|shot");
         if (path.includes(layout)) return h % 4 === 0 ? "open" : "follow";
         if (stacked.includes(layout) && rows >= 2) return h % 3 === 0 ? "open" : "crane";
@@ -1092,25 +1171,38 @@
         if (!el) return;
         canvasParks++;
         canvasLive.push({ el, tx: 0, ty: 0 });
-        while (canvasLive.length > 3) {
+        while (canvasLive.length > 2) {
           const old = canvasLive.shift();
           old.el.style.opacity = "0";
           setTimeout(() => old.el.remove(), 500);
         }
       }
 
+      function wordRect(el) {
+        if (!el) return null;
+        let x0 = 1e9;
+        let y0 = 1e9;
+        let x1 = -1e9;
+        let y1 = -1e9;
+        for (const u of el.querySelectorAll(".lc-unit")) {
+          const r = u.getBoundingClientRect();
+          if (!r.width || !r.height) continue;
+          x0 = Math.min(x0, r.left);
+          y0 = Math.min(y0, r.top);
+          x1 = Math.max(x1, r.right);
+          y1 = Math.max(y1, r.bottom);
+        }
+        return x1 > x0 ? { left: x0, top: y0, right: x1, bottom: y1 } : null;
+      }
+
       function arrangeCanvas(prev, next, W, H) {
         if (!canvasLive.length) return;
-        const dx = (next.tx || 0) - (prev.tx || 0);
-        const dy = (next.ty || 0) - (prev.ty || 0);
         const z = Math.max(0.2, next.scale || 1);
         const count = canvasLive.length;
         canvasLive.forEach((item, i) => {
           const age = count - i;
           const scale = age === 1 ? 0.62 : 0.45;
           const op = age === 1 ? 0.22 : 0.08;
-          item.tx -= dx / z;
-          item.ty -= dy / z;
           const el = item.el;
           el.style.transformOrigin = "50% 50%";
           el.style.transition = "translate 0.75s cubic-bezier(.33,0,.2,1), scale 0.75s cubic-bezier(.33,0,.2,1), opacity 0.8s ease";
@@ -1118,33 +1210,28 @@
           el.style.scale = String(scale);
           el.style.opacity = String(op);
         });
-        // Push the oldest parked line clear of the incoming line.
-        if (lineEl && canvasLive.length) {
-          const newRect = lineEl.getBoundingClientRect();
+        // Push parked lines clear of the incoming line's actual word footprint.
+        const newRect = wordRect(lineEl);
+        if (newRect) {
+          const pad = Math.min(W, H) * 0.05;
+          const nx0 = newRect.left - pad;
+          const ny0 = newRect.top - pad;
+          const nx1 = newRect.right + pad;
+          const ny1 = newRect.bottom + pad;
           for (const item of canvasLive) {
-            const r = item.el.getBoundingClientRect();
-            if (!r.width || !newRect.width) continue;
-            const overlap =
-              r.left < newRect.right && r.right > newRect.left && r.top < newRect.bottom && r.bottom > newRect.top;
-            if (!overlap) continue;
             const dirX = canvasDir ? canvasDir[0] : 1;
             const dirY = canvasDir ? canvasDir[1] : 0;
-            for (let k = 0; k < 12; k++) {
-              item.tx += (dirX * W * 0.035) / z;
+            for (let k = 0; k < 40; k++) {
+              const r = wordRect(item.el);
+              if (!r) break;
+              if (r.right < nx0 || r.left > nx1 || r.bottom < ny0 || r.top > ny1) break;
+              item.tx += (dirX * W * 0.03) / z;
               item.ty += (dirY * H * 0.03) / z;
               item.el.style.translate = `${item.tx.toFixed(1)}px ${item.ty.toFixed(1)}px`;
-              const nr = item.el.getBoundingClientRect();
-              if (!(nr.left < newRect.right && nr.right > newRect.left && nr.top < newRect.bottom && nr.bottom > newRect.top)) break;
             }
           }
         }
         setTimeout(pruneCanvas, 850);
-      }
-
-      function travelFor(seed) {
-        const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7]];
-        const d = dirs[CoreRef.hashStr(String(seed)) % dirs.length];
-        return { x: d[0] * 1.3, y: d[1] * 1.3 };
       }
 
       function clearStream(delay) {
@@ -1176,16 +1263,12 @@
 
       function hopStream(prevEl, W, H) {
         if (!prevEl) return;
-        streamLive.push({ el: prevEl, sY: parseFloat(prevEl.dataset.sy || "0") || 0 });
-        const step = H * 0.21;
+        streamLive.push({ el: prevEl });
         for (let i = 0; i < streamLive.length; i++) {
           const item = streamLive[i];
           const age = streamLive.length - i;
-          item.sY -= step;
-          item.el.dataset.sy = String(item.sY);
-          item.el.style.transition = "translate 0.7s cubic-bezier(.33,0,.2,1), opacity 0.7s ease";
-          item.el.style.translate = `0 ${item.sY.toFixed(1)}px`;
-          item.el.style.opacity = String(age === 1 ? 0.7 : age === 2 ? 0.45 : 0.25);
+          item.el.style.transition = "opacity 0.7s ease";
+          item.el.style.opacity = String(age === 1 ? 0.7 : age === 2 ? 0.48 : 0.3);
         }
         while (streamLive.length > 4) {
           const old = streamLive.shift();
@@ -1203,13 +1286,15 @@
         let moves = ["whip", "spin", "swing", "punch", "rise", "whipV", "dutch", "punch", "whip"];
         let mv = moves[(h >>> 2) % moves.length];
         if (currentSec && currentSec.type === "chorus" && currentSec.i === 0) mv = "punch";
-        if (lineDur < 1.4) mv = ["whip", "whipV", "rise"][h % 3];
+        if (lineDur < 1.4) mv = ["whip", "whipV", "rise"][Math.floor(Math.random() * 3)];
         const k = (s.camera === "subtle" ? 0.45 : 1) * (0.55 + 0.75 * ((Number(s.reactivity) || 0) / 100));
-        const big = units.reduce((a, b) => {
-          const ha = parseFloat(a.el.style.fontSize) || 0;
-          const hb = parseFloat(b.el.style.fontSize) || 0;
-          return hb > ha ? b : a;
-        }, units[0]);
+        const big = units
+          .filter((u) => !u.deco && !u.el.classList.contains("lc-ghost"))
+          .reduce((a, b) => {
+            const ha = parseFloat(a.el.style.fontSize) || 0;
+            const hb = parseFloat(b.el.style.fontSize) || 0;
+            return hb > ha ? b : a;
+          }, units.find((u) => !u.deco) || units[0]);
         let kf;
         let opt;
         if (mv === "whip") {
@@ -1295,51 +1380,83 @@
         } catch {}
       }
 
+      const STREAM_AIM = {
+        right: [0.4, 0.52],
+        down: [0.42, 0.4],
+        diag: [0.42, 0.42],
+        vert: [0.5, 0.38],
+        wave: [0.42, 0.5],
+        crescendo: [0.42, 0.56],
+        rise: [0.42, 0.58],
+        slam: [0.5, 0.5],
+        arc: [0.5, 0.5],
+      };
+
+      function scheduleReveal() {
+        const last = wordSpans[wordSpans.length - 1];
+        const lastAt = last ? last.at : lineStartAt + (lineDur || 2) * 1000;
+        camRevealAt = Math.max(lastAt + 550, lineStartMs + (lineDur || 2) * 1000 - 1000);
+        camRevealed = false;
+      }
+
       function camFollowWord(wordEl, hold) {
         if (!camOn() || !wordEl || !camFollow) return;
         const mode = lineCamMode;
         if (mode !== "follow" && mode !== "stream") return;
+        const wi = wordSpans.findIndex((w) => w.el === wordEl);
+        const at = wi >= 0 ? wordSpans[wi].at : lineStartAt;
+        const next = wi >= 0 && wordSpans[wi + 1] ? wordSpans[wi + 1].at : null;
+        const gap = next != null ? Math.max(0.05, (next - at) / 1000) : 1.2;
+        const last = wi >= 0 && wi === wordSpans.length - 1;
+        const dur = mode === "stream"
+          ? Math.round(linePhase === "slam" ? 190 : Math.max(280, Math.min(620, gap * 800)))
+          : Math.round(Math.max(280, Math.min(620, gap * 850)));
+
         if (mode === "follow" && camShot === "open") {
           if (!camOpened) {
             camOpened = true;
-            camFollow = false;
-            const dur = Math.max(1400, Math.min(3200, (lineDur || 2) * 700));
-            setCamera(0, 0, 1, false, dur);
+            camRevealed = true;
+            camRevealAt = 0;
+            const firstAt = wordSpans.length ? wordSpans[0].at : lineStartAt;
+            const remaining = Math.max(0, lineStartMs + (lineDur || 2) * 1000 - firstAt);
+            const openDur = Math.max(1400, Math.min(3200, remaining * 0.7));
+            setCamera(0, 0, 1, false, openDur);
           }
           return;
         }
-        if (mode === "follow" && camShot === "dolly") return;
-        const last = wordSpans.length && wordEl === wordSpans[wordSpans.length - 1].el;
+        if (mode === "follow" && camShot === "dolly") {
+          if (last) scheduleReveal();
+          return;
+        }
+
         const unit = units.find((u) => u.el === wordEl || u.el.contains(wordEl));
         const geo = geoOf(unit);
         if (geo) {
-          const box = cameraBox();
+          const sr = stage.getBoundingClientRect();
+          const cr = cameraEl.getBoundingClientRect();
+          const wr = wordEl.getBoundingClientRect();
+          const center = lineCenter();
           let tx;
           let ty;
-          let wr = null;
-          const wheelMode =
-            mode === "stream" && linePhase === "wheel" && lineWheel && geo.theta != null && lineEl;
+          const wheelMode = mode === "stream" && linePhase === "wheel" && lineWheel && geo.theta != null && lineEl;
           if (wheelMode) {
             const a = -(geo.theta + 90);
+            lineEl.style.transition = `rotate ${dur}ms cubic-bezier(.33,.0,.2,1)`;
             lineEl.style.rotate = `${a}deg`;
-            const rad = (a * Math.PI) / 180;
-            const dx = geo.x - lineWheel.cx;
-            const dy = geo.y - lineWheel.cy;
-            const gx = lineWheel.cx + dx * Math.cos(rad) - dy * Math.sin(rad);
-            const gy = lineWheel.cy + dx * Math.sin(rad) + dy * Math.cos(rad);
-            tx = W2 / 2 - gx * camZ;
-            ty = H2 / 2 - gy * camZ;
+            tx = W2 / 2 - lineWheel.cx;
+            ty = H2 * 0.55 - lineWheel.cy;
+          } else if (mode === "stream") {
+            const aim = STREAM_AIM[linePhase] || [0.45, 0.45];
+            tx = cr.left - sr.left + (W2 * aim[0] - (wr.left + wr.width / 2 - sr.left));
+            ty = cr.top - sr.top + (H2 * aim[1] - (wr.top + wr.height / 2 - sr.top));
+          } else if (camShot === "crane") {
+            tx = center.x * (1 - camZ);
+            ty = cr.top - sr.top + (center.y - (wr.top + wr.height / 2 - sr.top));
           } else {
-            const sr = stage.getBoundingClientRect();
-            const cr = cameraEl.getBoundingClientRect();
-            wr = wordEl.getBoundingClientRect();
-            tx = cr.left - sr.left + (W2 / 2 - (wr.left + wr.width / 2 - sr.left));
-            ty = cr.top - sr.top + (H2 / 2 - (wr.top + wr.height / 2 - sr.top));
-            if (mode === "follow" && camShot === "crane") {
-              tx = W2 / 2 - (box ? box.cx : geo.x) * camZ;
-            }
+            tx = cr.left - sr.left + (center.x - (wr.left + wr.width / 2 - sr.left));
+            ty = cr.top - sr.top + (center.y - (wr.top + wr.height / 2 - sr.top));
           }
-          setCamera(tx, ty, camZ, false, mode === "stream" ? 260 : 480);
+          setCamera(tx, ty, camZ, false, dur);
           camFollowCalls++;
           camFollowInfo = {
             word: String(wordEl.textContent || "").slice(0, 20),
@@ -1349,7 +1466,6 @@
           };
           clearTimeout(camHoldTimer);
           if (!last && hold > 1.1 && mode === "follow") {
-            // Held note: keep drifting gently instead of freezing on the word.
             const ang = (CoreRef.hashStr(String(wordEl.textContent || "") + "|drift") % 628) / 100;
             const d = Math.min(W2, H2) * 0.035;
             camHoldTimer = setTimeout(() => {
@@ -1357,19 +1473,15 @@
               setCamera(tx + Math.cos(ang) * d, ty + Math.sin(ang) * d, camZ, false, Math.max(300, (hold - 0.48) * 1000));
             }, 480);
           }
-          if (last && mode === "follow" && camShot === "follow" && box) {
-            camHoldTimer = setTimeout(() => {
-              if (!camFollow) return;
-              setCamera(W2 / 2 - box.cx * camZ, H2 / 2 - box.cy * camZ, camZ, false, 620);
-            }, 180);
-          }
+          if (last && mode === "follow") scheduleReveal();
           return;
         }
         const r = wordEl.getBoundingClientRect();
         const b = stage.getBoundingClientRect();
         if (!r.width || !b.width) return;
-        const dx = (b.left + b.width / 2 - (r.left + r.width / 2)) / camZ;
-        const dy = (b.top + b.height / 2 - (r.top + r.height / 2)) / camZ;
+        const center = lineCenter();
+        const dx = (center.x - (r.left + r.width / 2 - b.left)) / camZ;
+        const dy = (center.y - (r.top + r.height / 2 - b.top)) / camZ;
         setCamera(camBase.tx + dx, camBase.ty + dy, camZ, false);
       }
 
@@ -1394,66 +1506,50 @@
           return;
         }
         if (mode === "follow") {
-          const picked = !!(currentSec && currentSec.type === "chorus") || cameraPick();
           const box = cameraBox();
+          // Original only gives follow-cam to lines with >=4 words and >=2 s.
+          const picked = wordSpans.length >= 4 && (lineDur || 0) >= 2 && cameraPick();
           if (!picked || !box) {
             camFollow = false;
-            camTravel = null;
-            if (canvasLive.length) clearCanvas(0.35);
+            camRevealAt = 0;
+            camRevealed = false;
             setCamera(0, 0, 1, true);
             return;
           }
           const prevCam = { ...camBase };
-          const maxScale = 1.6;
-          const Z = Math.min(maxScale, (W * 0.8) / Math.max(1, box.bw), (H * 0.62) / Math.max(1, box.bh));
+          const Z = followZoom();
           if (Z < 1.3) {
             camFollow = false;
-            camTravel = null;
-            if (canvasLive.length) clearCanvas(0.35);
+            camRevealAt = 0;
+            camRevealed = false;
             setCamera(0, 0, 1, true);
             return;
           }
           const fl = firstLastGeo();
           const first = fl.first;
-          const travel = camTravel;
-          camTravel = null;
+          const center = lineCenter();
           camOpened = false;
+          camRevealed = false;
+          camRevealAt = 0;
           camFollow = true;
-          const target = clampCameraTarget(
-            first ? W / 2 - first.x * Z : W / 2 - box.cx * Z,
-            first ? H / 2 - first.y * Z : H / 2 - box.cy * Z,
-            Z
-          );
-          if (camShot === "crane") target.tx = W / 2 - box.cx * Z;
+          const firstTarget = first
+            ? { tx: center.x - first.x * Z, ty: center.y - first.y * Z }
+            : { tx: center.x - box.cx * Z, ty: center.y - box.cy * Z };
+          if (camShot === "crane") firstTarget.tx = center.x * (1 - Z);
           if (camShot === "dolly" && fl.first && fl.last) {
-            const from = clampCameraTarget(W / 2 - fl.first.x * Z, H / 2 - fl.first.y * Z, Z);
-            const to = clampCameraTarget(W / 2 - fl.last.x * Z, H / 2 - fl.last.y * Z, Z);
+            const from = { tx: center.x - fl.first.x * Z, ty: center.y - fl.first.y * Z };
+            const to = { tx: center.x - fl.last.x * Z, ty: center.y - fl.last.y * Z };
             setCamera(from.tx, from.ty, Z, true);
-            requestAnimationFrame(() =>
-              setCamera(to.tx, to.ty, Z, false, Math.max(700, (lineDur || 2) * 820))
-            );
-          } else if (travel) {
-            setCamera(target.tx - travel.x * W, target.ty - travel.y * H, Z, true);
-            requestAnimationFrame(() => setCamera(target.tx, target.ty, Z, false, 650));
-          } else if (camShot === "open") {
-            setCamera(target.tx, target.ty, Z * 1.22, true);
+            requestAnimationFrame(() => setCamera(to.tx, to.ty, Z, false, Math.max(1200, (lineDur || 2) * 1000 * 0.82)));
           } else {
-            setCamera(target.tx, target.ty, Z, false, 550);
-          }
-          if (camShot === "dolly" && fl.last) {
-            clearTimeout(camHoldTimer);
-            const ms = Math.max(700, (lineDur || 2) * 820);
-            camHoldTimer = setTimeout(() => {
-              if (!camFollow) return;
-              const b = cameraBox();
-              if (b) setCamera(W / 2 - b.cx * Z, H / 2 - b.cy * Z, Z, false, 900);
-            }, ms + 80);
+            // Original camFollowStart cuts the first framing into place.
+            setCamera(firstTarget.tx, firstTarget.ty, Z, true);
           }
           const finalCam =
             camShot === "dolly" && fl.last
-              ? clampCameraTarget(W / 2 - fl.last.x * Z, H / 2 - fl.last.y * Z, Z)
-              : target;
-          arrangeCanvas(prevCam, { ...finalCam, scale: Z }, W, H);
+              ? { tx: center.x - fl.last.x * Z, ty: center.y - fl.last.y * Z, scale: Z }
+              : { ...firstTarget, scale: Z };
+          arrangeCanvas(prevCam, finalCam, W, H);
           return;
         }
         if (mode === "stream") {
@@ -1472,10 +1568,19 @@
           }
           const box = cameraBox();
           const fl = firstLastGeo();
-          const tx = fl.first ? W * 0.4 - fl.first.x : W / 2 - (box ? box.cx : 0);
-          const ty = fl.first ? H * 0.52 - fl.first.y : H / 2 - (box ? box.cy : 0);
+          const aim = STREAM_AIM[linePhase] || [0.45, 0.45];
+          const tx = linePhase === "wheel" && lineWheel
+            ? W / 2 - lineWheel.cx
+            : fl.first
+              ? lineBox.x + lineBox.w * aim[0] - fl.first.x
+              : lineBox.x + lineBox.w * aim[0] - (box ? box.cx : 0);
+          const ty = linePhase === "wheel" && lineWheel
+            ? H * 0.55 - lineWheel.cy
+            : fl.first
+              ? lineBox.y + lineBox.h * aim[1] - fl.first.y
+              : lineBox.y + lineBox.h * aim[1] - (box ? box.cy : 0);
           camFollow = true;
-          setCamera(tx, ty, 1, false, 600);
+          setCamera(tx, ty, 1, !streamLive.length, 650);
           clearTimeout(streamPruneTimer);
           streamPruneTimer = setTimeout(pruneStream, 700);
           return;
@@ -1608,14 +1713,18 @@
       function maybeDive(outgoing, recs, line, prev, index) {
         if (!outgoing || !recs.length || lineCamMode !== "follow" || !camOn()) return null;
         if (s.lowPower || reduced || !unitAreOn(recs)) return null;
-        const prevSecKey = prev && prev.sec ? `${prev.sec.type}${prev.sec.num}` : "";
-        const secKey = line.sec ? `${line.sec.type}${line.sec.num}` : "";
-        const newSec = !!prev && prevSecKey !== secKey;
-        const intoBig = !!line.sec && (line.sec.type === "chorus" || line.sec.type === "bridge");
-        const breath = !!prev && (Number(line.t_ms) || 0) - (Number(prev.t_ms) || 0) >= 2600;
-        if (!(newSec && intoBig) && !(breath && !line.sec)) return null;
-        if ((Number(line.t_ms) || 0) - lastDiveAt < 45000) return null;
-        if (CoreRef.hashStr(String(line.text || "") + "|dive" + index) % 100 >= 60) return null;
+        // Original retire() runs before idx advances and tests the outgoing line.
+        const out = prev;
+        const before = lyrics && lyrics.synced ? lyrics.synced[index - 2] : null;
+        if (!out) return null;
+        const prevSecKey = before && before.sec ? `${before.sec.type}${before.sec.num}` : "";
+        const secKey = out.sec ? `${out.sec.type}${out.sec.num}` : "";
+        const newSec = !!before && prevSecKey !== secKey;
+        const intoBig = !!out.sec && (out.sec.type === "chorus" || out.sec.type === "bridge");
+        const breath = !!before && (Number(out.t_ms) || 0) - (Number(before.t_ms) || 0) >= 2600;
+        if (!(newSec && intoBig) && !(breath && !out.sec)) return null;
+        if ((Number(out.t_ms) || 0) - lastDiveAt < 45000) return null;
+        if (CoreRef.hashStr(String(out.text || "") + "|dive" + (index - 1)) % 100 >= 60) return null;
         return diveCandidate(recs);
       }
 
@@ -1666,25 +1775,18 @@
         if (!active) return;
         camEnsureCalls++;
         const r = active.getBoundingClientRect();
-        const margin = Math.min(sr.width, sr.height) * 0.06;
         camEnsureInfo = { w: String(active.textContent || "").slice(0, 16), x: Math.round(r.left), y: Math.round(r.top) };
-        if (
-          r.right < sr.left + margin ||
-          r.left > sr.right - margin ||
-          r.bottom < sr.top + margin ||
-          r.top > sr.bottom - margin
-        ) {
+        const far =
+          r.right < sr.left - sr.width * 0.15 ||
+          r.left > sr.right + sr.width * 0.15 ||
+          r.bottom < sr.top - sr.height * 0.15 ||
+          r.top > sr.bottom + sr.height * 0.15;
+        if (far) {
           camEnsureFixes++;
           const cr = cameraEl.getBoundingClientRect();
-          const tx = cr.left - sr.left + (W2 / 2 - (r.left + r.width / 2 - sr.left));
-          const ty = cr.top - sr.top + (H2 / 2 - (r.top + r.height / 2 - sr.top));
-          // Failsafe: if a fast stream/canvas move has left the active word far
-          // outside the stage, snap first and let the next word animate normally.
-          const far =
-            r.right < sr.left - sr.width * 0.15 ||
-            r.left > sr.right + sr.width * 0.15 ||
-            r.bottom < sr.top - sr.height * 0.15 ||
-            r.top > sr.bottom + sr.height * 0.15;
+          const center = lineCenter();
+          const tx = cr.left - sr.left + (center.x - (r.left + r.width / 2 - sr.left));
+          const ty = cr.top - sr.top + (center.y - (r.top + r.height / 2 - sr.top));
           camEnsureInfo = {
             ...camEnsureInfo,
             w2: W2,
@@ -1698,7 +1800,7 @@
             tx: Math.round(tx),
             ty: Math.round(ty),
           };
-          setCamera(tx, ty, camZ, far, 90);
+          setCamera(tx, ty, camZ, true);
         }
       }
 
@@ -1772,6 +1874,9 @@
         lineFast = breakFast;
         currentSec = null;
         lineCamMode = "off";
+        camFollow = false;
+        camRevealAt = 0;
+        camRevealed = false;
         const title = (track && track.title) || "♪";
         const artist = (track && track.artist) || "";
         const addUnit = (text, font, fs, x, y, mods, op) => {
@@ -1872,7 +1977,7 @@
         lineCamMode = titleLine ? "subtle" : camModeNow(line);
         if (lineCamMode !== "follow") pendingDive = null;
         const streamRun =
-          lineCamMode === "stream" && prevCamMode === "stream" && !gapBefore && lineStart - Number((prev && prev.t_ms) || 0) <= 4200;
+          lineCamMode === "stream" && prevCamMode === "stream" && !!prev;
         if (!streamRun) CoreRef.resetStream?.();
         const composed = CoreRef.composeLine(text, {
           W,
@@ -1911,10 +2016,9 @@
         });
         linePhase = composed.phase || null;
         lineWheel = composed.wheel || null;
-        camShot = lineCamMode === "follow" ? pickShot(composed.layout, composed.units, W, H) : "follow";
         camOpened = false;
         const tokens = composed.words || CoreRef.tokenize(text);
-        const times = CoreRef.wordTimesForLine(line, next, tokens).map((t) => t + totalOffset());
+        const times = CoreRef.wordTimesForLine(line, next, tokens);
         if (line.adlibOnly) {
           for (const u of composed.units) {
             if (u.deco) continue;
@@ -1939,6 +2043,7 @@
           w: Number(region.w || 1) * W,
           h: Number(region.h || 1) * H,
         };
+        camShot = lineCamMode === "follow" ? pickShot(composed.layout, composed.units, lineBox.w, lineBox.h, lineBox.y) : "follow";
         const THEME_MS = {
           slam: 850, drop: 900, zoom: 700, spin: 1000, fade: 1400, wipe: 550, rise: 700, pop: 550,
           collide: 1000, gravity: 950, flip: 800, swing: 800, stretch: 600, squash: 500, rubber: 900,
@@ -1979,7 +2084,6 @@
             }
           }
           for (const w of oldWordSpans) {
-            w.el.classList.remove("is-hot");
             w.el.classList.add("is-on");
           }
         }
@@ -1999,8 +2103,8 @@
             lineCamMode === "follow" &&
             !!outgoing &&
             prevCamMode === "follow" &&
-            !gapBefore &&
             !!prev &&
+            !!prev.text &&
             lineStart - Number(prev.t_ms || 0) <= 4200 &&
             prevSecKey === secKey &&
             !s.lowPower &&
@@ -2030,8 +2134,8 @@
               kept = true;
             } else {
               if (canvasLive.length) clearCanvas(0.35);
-              const seqOk = !gapBefore && (!prev || lineStart - Number(prev.t_ms || 0) <= 4200);
-              if (seqOk) canvasLimit = 2 + (CoreRef.hashStr((text || "") + "|cv") % 4);
+              const limitText = (prev && prev.text) || text || "";
+              canvasLimit = 2 + (CoreRef.hashStr(limitText + "|cv") % 4);
             }
             canvasLastIdx = index;
           } else {
@@ -2044,15 +2148,12 @@
             if (dive) {
               pendingDive = dive;
               runDive(outgoing, oldRecs, dive);
-              lastDiveAt = lineStart;
+              lastDiveAt = prev ? Number(prev.t_ms) || 0 : 0;
               dove = true;
             }
           }
           if (!kept && !dove && outgoing) {
             exitLine(outgoing, lineTheme, W, H, outgoingFast, oldRecs, outgoingBox);
-          }
-          if (lineCamMode === "follow" && prevCamMode === "follow" && !gapBefore && lineDur > 0.8 && !kept && !dove) {
-            camTravel = travelFor(Number(prev.t_ms || 0));
           }
         }
         lineTheme = theme;
@@ -2063,6 +2164,9 @@
         wordSpans = [];
         lastHot = null;
         lineStartAt = times.length ? times[0] : lineStart;
+        lineStartMs = lineStart;
+        camRevealAt = 0;
+        camRevealed = false;
         lineFlashed = false;
 
         let unitIndex = 0;
@@ -2110,7 +2214,7 @@
           let at = u.deco ? lineStartAt : Math.min(...u.ids.map((i) => times[i] ?? lineStart));
           const op = u.op == null ? 1 : u.op;
 
-          if (!u.deco && s.carry && !carryBlocked && !from.ex) {
+          if (!u.deco && s.carry && !carryBlocked && !from.ex && prevCamMode !== "follow" && prevCamMode !== "stream") {
             const key = u.ids
               .map((i) => tokens[i] || "")
               .join(" ")
@@ -2122,7 +2226,7 @@
               old.el.style.visibility = "hidden";
               const scale = old.geo.fs / u.fs;
               start = `${pre}translate(${old.geo.x - u.x}px, ${old.geo.y - u.y}px) translate(-50%, -50%) rotate(${
-                old.geo.r - (u.r || 0)
+                old.geo.r || 0
               }deg) scale(${scale})${post}`;
               unitEl.style.transform = start;
               unitEl.style.opacity = "1";
@@ -2357,9 +2461,12 @@
         }
         units = [];
         wordSpans = [];
-        lineIndex = -1;
+        lineIndex = -2;
         lineFast = 1;
         lineBox = null;
+        camFollow = false;
+        camRevealAt = 0;
+        camRevealed = false;
       }
 
       function updateFrame(now) {
@@ -2459,7 +2566,7 @@
           lastHot = hot;
           applyWordFx(hot, hot.dataset.word || "", hotHold);
           camFollowWord(hot, hotHold);
-          camNudgeWord(hot);
+          if (lineCamMode === "subtle" || lineCamMode === "vertical") camNudgeWord(hot);
           if (now - lastAimAt > 250) {
             lastAimAt = now;
             aimLight(hot);
@@ -2469,6 +2576,10 @@
         if (hot && now - lastVisibilityAt > 120) {
           lastVisibilityAt = now;
           ensureCurrentVisible();
+        }
+        if (camFollow && camRevealAt && !camRevealed && pos >= camRevealAt) {
+          camRevealed = true;
+          setCamera(0, 0, 1, false, 900);
         }
         updateAudioVisuals(now);
         renderHud();
@@ -2647,6 +2758,9 @@
               mode: lineCamMode,
               shot: camShot,
               z: camZ,
+              zoom: followZoom(),
+              words: wordSpans.length,
+              dur: lineDur,
               on: camOn(),
               follow: camFollow,
               opened: camOpened,

@@ -20,24 +20,24 @@
 
 .lc-bg {
   position: absolute;
-  inset: -8%;
-  background: #050507 center / cover no-repeat;
-  filter: blur(52px) saturate(1.25) brightness(calc(1 - var(--lc-dim, 0.55) * 0.42));
-  transform: scale(1.08);
-  opacity: 0.72;
-  will-change: transform;
+  inset: 0;
+  background: #050507 center / 100% 100% no-repeat;
+  filter: none;
+  transform: none;
+  opacity: 0.6;
+  will-change: auto;
 }
 
 .lc-bg.lc-bg-anim {
   animation: lc-bg-float 18s ease-in-out infinite alternate;
-  filter: blur(48px) saturate(1.2);
+  filter: none;
 }
 
 .lc-bg.lc-bg-drift {
-  animation: lc-bg-drift 40s ease-in-out infinite alternate;
+  animation: lc-bg-drift 46s ease-in-out infinite alternate;
 }
 
-.lc-invert .lc-bg { filter: invert(0.9) hue-rotate(180deg) blur(52px) saturate(1.1); }
+.lc-invert .lc-bg { filter: invert(0.9) hue-rotate(180deg) saturate(1.1); }
 
 .lc-blobs {
   position: absolute;
@@ -45,7 +45,7 @@
   overflow: hidden;
   pointer-events: none;
   opacity: 0.55;
-  mix-blend-mode: screen;
+  mix-blend-mode: normal;
   display: none;
 }
 
@@ -80,11 +80,12 @@
   to { transform: scale(1.12) translate(1.5%, -1%); }
 }
 @keyframes lc-bg-drift {
-  from { background-position: 45% 40%; }
-  to { background-position: 55% 60%; }
+  0% { transform: scale(1.14) translate(-2.5%, -1.5%) rotate(-0.6deg); }
+  50% { transform: scale(1.24) translate(2%, 1.5%) rotate(0.5deg); }
+  100% { transform: scale(1.16) translate(1%, -2%) rotate(-0.3deg); }
 }
 
-.lc-app.lc-reduced .lc-bg { transform: none; filter: blur(36px) saturate(1.1); }
+.lc-app.lc-reduced .lc-bg { transform: none; filter: none; }
 
 .lc-scrim {
   position: absolute;
@@ -102,15 +103,22 @@
   width: 70vmax;
   height: 70vmax;
   transform: translate(-50%, -50%);
-  background: radial-gradient(circle, var(--lc-accent) 0%, transparent 62%);
-  opacity: 0.24;
-  mix-blend-mode: screen;
-  filter: blur(18px);
+  background: radial-gradient(circle, var(--lc-accent) 0%, transparent 68%);
+  opacity: 0.22;
+  mix-blend-mode: normal;
   pointer-events: none;
   transition: opacity 0.4s ease, left 0.3s ease, top 0.3s ease;
 }
 
 .lc-app.lc-degraded .lc-glow { display: none; }
+
+.lc-app.lc-degraded .lc-bg {
+  animation: none;
+  filter: none;
+  transform: none;
+}
+
+.lc-app.lc-degraded .lc-blobs { display: none; }
 
 .lc-stage {
   position: absolute;
@@ -132,7 +140,7 @@
 .lc-line {
   position: absolute;
   inset: 0;
-  contain: layout paint style;
+  contain: layout style;
 }
 
 /* Exact original .exit wrapper timing for whole-line exits. */
@@ -150,11 +158,9 @@
   font-family: "Bahnschrift", "Segoe UI Black", "Segoe UI", system-ui, sans-serif;
   line-height: 0.9;
   white-space: nowrap;
-  text-shadow: 0 0 28px rgba(0, 0, 0, 0.55);
   opacity: 0;
   transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.5s ease,
     clip-path 0.5s ease;
-  will-change: transform, opacity;
 }
 
 .lc-app.lc-reduced .lc-unit { transition: opacity 0.2s linear; }
@@ -310,7 +316,6 @@
   border-radius: 16px;
   background: rgba(8, 8, 12, 0.42);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(14px);
 }
 
 .lc-cover {
@@ -484,7 +489,6 @@
   border-radius: 22px;
   background: rgba(8, 8, 12, 0.3);
   border: 1px solid rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(10px);
 }
 
 .lc-empty-card h2 {
@@ -522,7 +526,6 @@
   border-radius: 999px;
   background: rgba(8, 8, 12, 0.64);
   border: 1px solid rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(10px);
   font-size: 11px;
   color: rgba(255, 255, 255, 0.6);
   opacity: 0;

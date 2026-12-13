@@ -39,6 +39,21 @@
       document.body.dataset.error = `rejection: ${ev.reason && (ev.reason.stack || ev.reason.message || ev.reason)}`;
     });
     window.LyricsUtil = { trackKey: (t) => `${t.title}|${t.artist}|${t.album}|${t.duration_ms}` };
+    const makeArt = () => {
+      const c = document.createElement("canvas");
+      c.width = c.height = 1600;
+      const x = c.getContext("2d");
+      const g = x.createLinearGradient(0, 0, 1600, 1600);
+      g.addColorStop(0, "#ff4d6e");
+      g.addColorStop(0.45, "#ffd6a5");
+      g.addColorStop(1, "#1b2340");
+      x.fillStyle = g;
+      x.fillRect(0, 0, 1600, 1600);
+      x.fillStyle = "#ffffff22";
+      for (let i = 0; i < 40; i++) x.fillRect(Math.random() * 1600, Math.random() * 1600, 120, 12);
+      return c.toDataURL("image/png");
+    };
+    const artData = params.get("art") === "1" ? makeArt() : "";
     const lines = [
       { t_ms: 0, text: firstText },
       { t_ms: 3000, text: "pack your bags and take 'em to the blue" },
@@ -76,7 +91,7 @@
         duration_ms: 30000,
         position_ms: 0,
         playing: true,
-        art: "",
+        art: artData,
         accent: "#ff4d6e",
         secondary: "#ffd6a5",
       }),
@@ -126,7 +141,7 @@
           duration_ms: 30000,
           position_ms: pos,
           playing: true,
-          art: "",
+          art: artData,
           accent: "#ff4d6e",
           secondary: "#ffd6a5",
         });
@@ -186,6 +201,10 @@
             state: d.state(),
             inspect: d.inspect(),
             cameraState: d.cameraState(),
+            background: (() => {
+              const b = document.querySelector(".lc-bg");
+              return b ? { image: b.style.backgroundImage.slice(0, 64), imageLength: b.style.backgroundImage.length, opacity: getComputedStyle(b).opacity } : null;
+            })(),
             hotBox,
             hotBoxGlobal,
             lines: lineStates,

@@ -327,9 +327,9 @@ Coverage: **100%**.
 | Feature | Status | Notes |
 |---|---|---|
 | Album palette accent | ✅ | iTunes/SMTC cover palette, readability clamp |
-| Blurred cover background | ✅ | + dim/brightness |
+| Blurred cover background | ✅ | Original `softBg` 12px -> ~64px blurred texture; no full-resolution live blur |
 | Gradient / solid / tinted | ✅ | Implemented |
-| Animated / drifting background | ✅ | CSS approximations |
+| Animated / drifting background | ✅ | Transform drift on the small texture |
 | Glow | ✅ | Radial light aims at the hot word, breathes with bass, flashes on kick/drop/heat |
 | Album-art colour fallback | ✅ | Low-saturation fallback to configured accent |
 | Dim / invert | ✅ | Implemented |
@@ -363,8 +363,10 @@ Coverage: **100% of in-scope items**.
 | Feature | Status | Notes |
 |---|---|---|
 | 30 fps cap | ✅ | Configurable 30/60 |
-| Low-power | ✅ | Disables background blur/glow animation |
-| Auto-degrade | ✅ | Frame-time threshold |
+| Low-power | ✅ | Removes background texture, glow and animations |
+| Auto-degrade | ✅ | Frame-time threshold; disables glow, blobs and background animation |
+| Small-texture background | ✅ | Original `softBg` 12px -> 64px blurred data URL instead of a full-screen live blur |
+| Compositor budget | ✅ | No per-word `will-change`/base shadows, HUD backdrop blur or full-screen blend modes |
 | Reduced motion | ✅ | Crossfades only |
 | Resize rebuild | ✅ | Debounced |
 | Self-healing loop | ✅ | 1 s checks for line loss, stale spectrum and auto-recovers degraded mode |

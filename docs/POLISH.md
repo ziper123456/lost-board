@@ -234,6 +234,11 @@ Fixed in this pass:
   the normal per-word glide.
 - Follow-mode canvas keeps previous lines on screen as dimmed remnants, matching the
   original overlapping-text look instead of hard-cutting the old line.
+- Performance: album art now follows the original `softBg` path (12px palette source ->
+  ~64px blurred JPEG data URL) instead of a full-resolution live `blur(52px)` layer.
+  Per-word `text-shadow`/`will-change`, the full-screen glow blur, HUD backdrop filters
+  and full-screen blend modes were removed; these were the main WebView2 GPU/layer
+  memory hotspots compared with the wallpaper's small textures.
 - Audio reactivity defaults to **0**. Slider values 1–9 are treated as off so a tiny
   non-zero value cannot trigger full-strength kick/drop pulses or word FX.
 - Beat visuals are capped to one pulse per 900 ms, preventing double-time kick detection
