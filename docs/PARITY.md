@@ -4,7 +4,7 @@
 > **LyricalCinema** app tab.
 >
 > Reference: `C:\Program Files (x86)\Steam\steamapps\workshop\content\431960\3837239839`
-> (`index.html`, `project.json`). Code snapshot: `9abaedf` on `feat/lyrical-cinema`.
+> (`index.html`, `project.json`). Code snapshot: `0504892` on `feat/lyrical-cinema`.
 > Updated: 2026-12-13.
 >
 > Fidelity plan and PR-review findings: [`docs/POLISH.md`](POLISH.md).
@@ -425,6 +425,7 @@ None. Camera, lifecycle, transitions, layouts, audio reactions, autosync and moo
 | `729704c` | Cap beat visuals to 900 ms; remove heat-shimmer word flash; Auto camera no beat punch |
 | 1cf50e0 | Exact transition lifecycle: group exits, fall-out/collide, region entrances, masks, RTL, fast/mood scaling, theme selection |
 | 9abaedf | Restore original Auto Follow/Stream camera; keep old lines parked/dimmed; active-word snap failsafe |
+| 0504892 | Fix word timing, collide, title/RTL, followZ/reveal, async lookups and audio/light timing |
 
 ## Verification
 
