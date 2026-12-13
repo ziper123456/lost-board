@@ -228,9 +228,11 @@ Fixed in this pass:
   even when follow-camera selection had been declined, moving otherwise-fixed lines.
   The guard is now follow-only and word targets use live element rects.
 - Re-captured 40 s of actual playback: zero current hot words outside the viewport.
-- Auto camera falls back to Subtle in narrow app windows (<1200 px), where the
-  full-width Stream/Follow pan would isolate single words. Explicit Stream or Follow remains
-  selected only on wide canvases.
+- Auto camera is static Subtle for all app windows. Stream/Follow panning was authored
+  for the wallpaper's full canvas and isolated words even at 2560 px; both stay available
+  explicitly in Camera settings.
+- 24 fps whole-monitor captures at both 825×480 and 2560×1440 show lyric text remaining
+  visible through the 25–65 s Serotonin segment.
 
 Accepted functional equivalents (not pixel-identical):
 

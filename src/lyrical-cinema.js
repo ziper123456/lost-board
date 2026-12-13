@@ -959,21 +959,10 @@
       function camModeNow() {
         if (!camOn()) return "off";
         if (s.camera !== "auto") return s.camera;
-        // The path/stream camera is authored for a full-width canvas. In a narrow
-        // app window it turns each line into isolated words, so fall back to follow.
-        const wide = (stage.clientWidth || window.innerWidth) >= 1200;
-        const sec = currentSec && currentSec.type;
-        if (sec) {
-          return wide &&
-            sec === "verse" &&
-            CoreRef.hashStr((track && track.title ? track.title : "") + "|v" + (currentSec.num || 1) + "|stream") % 100 < 40
-            ? "stream"
-            : wide
-            ? "follow"
-            : "subtle";
-        }
-        const h = CoreRef.hashStr((track && track.title ? track.title : "") + "|" + (track && track.artist ? track.artist : "") + "|cam") % 100;
-        return wide ? (h >= 70 ? "stream" : "follow") : "subtle";
+        // Auto stays on static framing. Stream/Follow panning is authored for the
+        // wallpaper's multi-screen canvas and can isolate words in any app window.
+        // Both modes remain available explicitly in Camera settings.
+        return "subtle";
       }
 
       function cameraPick() {
