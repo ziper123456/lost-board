@@ -968,10 +968,12 @@
             sec === "verse" &&
             CoreRef.hashStr((track && track.title ? track.title : "") + "|v" + (currentSec.num || 1) + "|stream") % 100 < 40
             ? "stream"
-            : "follow";
+            : wide
+            ? "follow"
+            : "subtle";
         }
         const h = CoreRef.hashStr((track && track.title ? track.title : "") + "|" + (track && track.artist ? track.artist : "") + "|cam") % 100;
-        return wide && h >= 70 ? "stream" : "follow";
+        return wide ? (h >= 70 ? "stream" : "follow") : "subtle";
       }
 
       function cameraPick() {
