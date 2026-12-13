@@ -8,6 +8,7 @@
 > Updated: 2026-12-13.
 >
 > Fidelity plan and PR-review findings: [`docs/POLISH.md`](POLISH.md).
+> Transition-specific audit/plan: [`docs/TRANSITIONS-POLISH.md`](TRANSITIONS-POLISH.md).
 > A 100% row here means the feature and settings path exist, not that visual parity has
 > been accepted. `POLISH.md` is the true-replica gate.
 >
@@ -18,9 +19,9 @@
 
 | Measure | Score |
 |---|---|
-| **Visual/layout core** (compositions, typography, timing, carry, art direction) | **100%** |
-| **In-scope weighted parity** (everything except multi-screen and extra providers) | **100%** |
-| **Full original surface** (including excluded multi-screen/providers) | **~91%** |
+| **Visual/layout core** (compositions, typography, timing, carry, art direction) | **~99%** |
+| **In-scope weighted parity** (everything except multi-screen and extra providers) | **98.6%** |
+| **Full original surface** (including excluded multi-screen/providers) | **~90%** |
 
 The remaining in-scope gap is mostly art-direction/HUD/performance polish; multi-screen and
 extra lyric providers are intentionally excluded.
@@ -30,8 +31,8 @@ Weighted score uses these category weights (sum = 100):
 | Category | Weight | Score | Weighted | Progress |
 |---|---:|---:|---:|---|
 | Layouts, director, measurement, fit/declutter | 15 | 100% | 15.00 | `██████████` |
-| Transition entrances | 7 | 100% | 7.00 | `██████████` |
-| Transition exits | 4 | 100% | 4.00 | `██████████` |
+| Transition entrances | 7 | 95% | 6.65 | `█████████░` |
+| Transition exits | 4 | 75% | 3.00 | `███████░░░` |
 | Line lifecycle, lead, word visibility, retirement | 8 | 100% | 8.00 | `██████████` |
 | Lyrics data + word timing + prep | 7 | 100% | 7.00 | `██████████` |
 | Shared-word carry + semantic word FX | 5 | 100% | 5.00 | `██████████` |
@@ -43,7 +44,7 @@ Weighted score uses these category weights (sum = 100):
 | HUD, clock, settings, presets | 6 | 100% | 6.00 | `██████████` |
 | Performance, low-power, self-healing | 3 | 100% | 3.00 | `██████████` |
 | Autosync | 2 | 100% | 2.00 | `██████████` |
-| **Total** | **100** | | **100.00%** | **`██████████`** |
+| **Total** | **100** | | **98.65%** | **`█████████░`** |
 
 ## Property-by-property comparison (`project.json`)
 
@@ -158,7 +159,7 @@ and exit behaviors; letter-level cascade/wave.
 | `collide` special choreography | ✅ | Collision keyframes on entrance; outward exits |
 | `glitch` (excluded original theme) | ⛔ | Not in theme pools, matching original |
 
-Coverage: **100%** (entrances and exits; adjacent-line hard-cut is deliberate).
+Coverage: **95% entrances / 75% exits**. See `docs/TRANSITIONS-POLISH.md` for the exact gap list and refactor plan.
 
 ### Line lifecycle / timing
 
