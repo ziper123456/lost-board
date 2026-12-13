@@ -4,7 +4,7 @@
 > **LyricalCinema** app tab.
 >
 > Reference: `C:\Program Files (x86)\Steam\steamapps\workshop\content\431960\3837239839`
-> (`index.html`, `project.json`). Code snapshot: `1a6aec5` on `feat/lyrical-cinema`.
+> (`index.html`, `project.json`). Code snapshot: `e6e13ff` on `feat/lyrical-cinema`.
 > Updated: 2026-12-13.
 >
 > Fidelity plan and PR-review findings: [`docs/POLISH.md`](POLISH.md).
@@ -411,6 +411,7 @@ None. Camera, lifecycle, transitions, layouts, audio reactions, autosync and moo
 | `e8ec567` | Title/break compositions, camera bounds/mode cleanup, idle clock, ad-lib and defaults |
 | `4540805` | Stop paused rebuild loop; active-word visibility guard |
 | `1a6aec5` | Live-rect camera targeting; follow-only visibility guard |
+| `e6e13ff` | Narrow-window auto camera falls back to follow; fast visibility correction |
 
 ## Verification
 
