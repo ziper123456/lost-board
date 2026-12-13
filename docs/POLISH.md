@@ -224,6 +224,10 @@ Fixed in this pass:
   rebuilding and clearing a line every frame.
 - Current-line visibility guard recenters the active word if a camera transform leaves it
   outside the safe viewport.
+- Live screen + CDP capture from 25–70 s found the remaining drift: the guard was running
+  even when follow-camera selection had been declined, moving otherwise-fixed lines.
+  The guard is now follow-only and word targets use live element rects.
+- Re-captured 40 s of actual playback: zero current hot words outside the viewport.
 
 Accepted functional equivalents (not pixel-identical):
 
