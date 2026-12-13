@@ -228,6 +228,9 @@ Fixed in this pass:
   even when follow-camera selection had been declined, moving otherwise-fixed lines.
   The guard is now follow-only and word targets use live element rects.
 - Re-captured 40 s of actual playback: zero current hot words outside the viewport.
+- Auto camera falls back to Follow in narrow app windows (<1200 px), where the
+  full-width Stream path camera would isolate single words. Explicit Stream remains selected
+  only on wide canvases.
 
 Accepted functional equivalents (not pixel-identical):
 

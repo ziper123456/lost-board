@@ -959,15 +959,19 @@
       function camModeNow() {
         if (!camOn()) return "off";
         if (s.camera !== "auto") return s.camera;
+        // The path/stream camera is authored for a full-width canvas. In a narrow
+        // app window it turns each line into isolated words, so fall back to follow.
+        const wide = (stage.clientWidth || window.innerWidth) >= 1200;
         const sec = currentSec && currentSec.type;
         if (sec) {
-          return sec === "verse" &&
+          return wide &&
+            sec === "verse" &&
             CoreRef.hashStr((track && track.title ? track.title : "") + "|v" + (currentSec.num || 1) + "|stream") % 100 < 40
             ? "stream"
             : "follow";
         }
         const h = CoreRef.hashStr((track && track.title ? track.title : "") + "|" + (track && track.artist ? track.artist : "") + "|cam") % 100;
-        return h < 70 ? "follow" : "stream";
+        return wide && h >= 70 ? "stream" : "follow";
       }
 
       function cameraPick() {
@@ -1348,7 +1352,7 @@
               tx = W2 / 2 - (box ? box.cx : geo.x) * camZ;
             }
           }
-          setCamera(tx, ty, camZ, false, mode === "stream" ? 380 : 480);
+          setCamera(tx, ty, camZ, false, mode === "stream" ? 260 : 480);
           camFollowCalls++;
           camFollowInfo = {
             word: String(wordEl.textContent || "").slice(0, 20),
@@ -1684,7 +1688,7 @@
           const cr = cameraEl.getBoundingClientRect();
           const tx = cr.left - sr.left + (W2 / 2 - (r.left + r.width / 2 - sr.left));
           const ty = cr.top - sr.top + (H2 / 2 - (r.top + r.height / 2 - sr.top));
-          setCamera(tx, ty, camZ, false, 220);
+          setCamera(tx, ty, camZ, false, 90);
         }
       }
 
