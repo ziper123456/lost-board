@@ -4,7 +4,7 @@
 > **LyricalCinema** app tab.
 >
 > Reference: `C:\Program Files (x86)\Steam\steamapps\workshop\content\431960\3837239839`
-> (`index.html`, `project.json`). Code snapshot: `0df3f94` on `feat/lyrical-cinema`.
+> (`index.html`, `project.json`). Code snapshot: `4655a35` on `feat/lyrical-cinema`.
 > Updated: 2026-12-13.
 >
 > Fidelity plan and PR-review findings: [`docs/POLISH.md`](POLISH.md).
@@ -383,7 +383,7 @@ Coverage: **100%**.
 | Ribbon/echo screens | App-tab-only decision |
 | NetEase / Kugou / YRC / KRC providers | Reliability/ToS; LRCLIB + local LRC only |
 | Musixmatch (original already disabled) | Excluded |
-| `diag` ghost echoes and the `echo` layout | Four offset copies of the current line read as stacked/cropped lyrics at monitor sizes; the diagonal composition itself is kept |
+| `echo` layout | Deliberate full-line repetition; `diag` keeps its original four outline echoes, which are part of the composition |
 
 ## Prioritized gap backlog
 
@@ -430,6 +430,7 @@ None. Camera, lifecycle, transitions, layouts, audio reactions, autosync and moo
 | d5f5fa8 | Final-geometry camera aim, canvas camera compensation, word-bounds pruning, shorter lead/pan, duplicate-line sweep, no-op resize guard; remove diag ghost echoes and echo from the layout rotation |
 | b10e6ef | Restore the wallpaper's song-info row: transparent layout, 54px cover, 15/13px text, 180px scaleX progress, no time labels or card |
 | 0df3f94 | Port full-stage invert (`invert(1) hue-rotate(180deg)`, light base, covers unfiltered) and original 24×24 brightest-saturated accent extraction; autosync defaults on |
+| 4655a35 | Lyric provenance status (provider + word/line-synced), transient `NEXT SONG…`, remove Hide/hidden-song state, restore the intentional diag outline echoes |
 
 ## Verification
 
