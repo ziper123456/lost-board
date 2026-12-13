@@ -231,6 +231,8 @@ Fixed in this pass:
 - Auto camera is static Subtle for all app windows. Stream/Follow panning was authored
   for the wallpaper's full canvas and isolated words even at 2560 px; both stay available
   explicitly in Camera settings.
+- Audio reactivity defaults to **0**. Slider values 1–9 are treated as off so a tiny
+  non-zero value cannot trigger full-strength kick/drop pulses or word FX.
 - 24 fps whole-monitor captures at both 825×480 and 2560×1440 show lyric text remaining
   visible through the 25–65 s Serotonin segment.
 

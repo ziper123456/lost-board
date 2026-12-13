@@ -1696,7 +1696,7 @@ function lyricalCinemaSettings() {
     layout: "auto",
     transition: "mixed",
     intensity: 55,
-    reactivity: 60,
+    reactivity: 0,
     chaos: 35,
     mood: true,
     wordSync: true,

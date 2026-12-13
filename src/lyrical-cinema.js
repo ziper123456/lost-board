@@ -19,7 +19,7 @@
     transition: "mixed",
     preset: "custom",
     intensity: 55,
-    reactivity: 60,
+    reactivity: 0,
     chaos: 35,
     mood: true,
     wordSync: true,
@@ -2183,7 +2183,7 @@
       function applyWordFx(el, word, hold) {
         if (s.lowPower || reduced) return;
         const Rt = Math.max(0, Math.min(1, (Number(s.reactivity) || 0) / 100));
-        if (!Rt) return;
+        if (Rt < 0.1) return;
         const kind = CoreRef.wordFxKind(word);
         const R = Math.max(0.2, (Number(s.intensity) || 55) / 100);
         const A = (kf, o) => {
@@ -2747,7 +2747,7 @@
       }
 
       function pulseGlow(peak, duration, scale) {
-        if (reduced || s.lowPower || !s.glow || s.reactivity <= 0) return;
+        if (reduced || s.lowPower || !s.glow || s.reactivity < 10) return;
         const fromScale = scale ? 1.9 : 1;
         try {
           glow.animate(
@@ -2761,7 +2761,7 @@
       }
 
       function runAudioEvents(now) {
-        if (reduced || s.lowPower || s.reactivity <= 0) return;
+        if (reduced || s.lowPower || s.reactivity < 10) return;
         const R = Math.max(0, Math.min(1, (Number(s.reactivity) || 0) / 100));
         // The original only punches/shakes the camera in subtle / tiktok mode.
         const camBeat = lineCamMode === "subtle" || lineCamMode === "vertical";
@@ -2818,7 +2818,7 @@
           bg.style.opacity = "";
           return;
         }
-        const R = Math.max(0, Math.min(1, (Number(s.reactivity) || 0) / 100));
+        const R = s.reactivity < 10 ? 0 : Math.max(0, Math.min(1, (Number(s.reactivity) || 0) / 100));
         updateMoodNow();
         if (!R || !track || !track.playing) {
           glow.style.opacity = "0";
