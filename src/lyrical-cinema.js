@@ -1296,7 +1296,7 @@
           return;
         }
 
-        if (theme === "collide") {
+        if (theme === "collide" && !reduced) {
           const dur = Math.round(520 * exitFast);
           const geo = new Map((recs || []).filter((r) => r && r.el).map((r) => [r.el, r.geo]));
           const cx = (box ? box.x : 0) + X / 2;
