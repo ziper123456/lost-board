@@ -45,6 +45,7 @@
     pauseMode: "clock",
     fpsCap: 30,
     lowPower: false,
+    autoReduce: true,
     reduceMotion: "auto",
     debug: false,
     offsetMs: 0,
@@ -315,13 +316,13 @@
       let lastClockKey = "";
       let frameAvg = 16;
       let lastFrame = 0;
+      let lastRaf = 0;
       let lastDebugAt = 0;
       let lastSpectrumAt = 0;
       let healthTimer = 0;
       let healthHeals = 0;
       let healthBadAt = 0;
       let lastLyricsRetry = 0;
-      let degradedTicks = 0;
       let lastBuildInfo = null;
       let lastTickInfo = null;
       let idleMode = false;
@@ -1004,17 +1005,13 @@
             void loadLyrics(track);
           }
         }
-        if (root.classList.contains("lc-degraded")) {
-          if (frameAvg < 28) {
-            degradedTicks++;
-            if (degradedTicks >= 3) {
-              root.classList.remove("lc-degraded");
-              degradedEl.hidden = true;
-              degradedTicks = 0;
-              healthHeals++;
-            }
-          } else degradedTicks = 0;
-        } else degradedTicks = 0;
+        if (s.autoReduce === false) {
+          // Explicit opt-out: drop an existing auto-reduce latch immediately.
+          if (root.classList.contains("lc-degraded")) {
+            root.classList.remove("lc-degraded");
+            degradedEl.hidden = true;
+          }
+        }
       }
 
 
@@ -2839,13 +2836,19 @@
       function loop(now) {
         if (die()) return;
         animation = requestAnimationFrame(loop);
+        // Measure the browser's real frame cadence, not the capped render grid:
+        // otherwise a 30 fps cap looks like permanent overload and degraded mode
+        // could never clear.
+        if (lastRaf) {
+          const rafDelta = now - lastRaf;
+          if (rafDelta > 0 && rafDelta < 200) frameAvg = frameAvg * 0.94 + rafDelta * 0.06;
+        }
+        lastRaf = now;
         const cap = s.fpsCap === 60 ? 60 : 30;
         const frameMs = 1000 / cap;
         if (now - lastFrame < frameMs) return;
-        const delta = now - lastFrame;
         lastFrame = now;
-        if (delta > 0 && delta < 200) frameAvg = frameAvg * 0.94 + delta * 0.06;
-        if (!root.classList.contains("lc-degraded") && frameAvg > 45) {
+        if (s.autoReduce !== false && !root.classList.contains("lc-degraded") && frameAvg > 45) {
           root.classList.add("lc-degraded");
           root.classList.remove("lc-glow-on");
           degradedEl.hidden = false;

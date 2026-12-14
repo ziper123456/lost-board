@@ -46,6 +46,7 @@ html { font-size: var(--font-size, 16px); }
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
   transition: color var(--transition, 0.12s) ease,
     background-color var(--transition, 0.12s) ease,
+    border-color var(--transition, 0.12s) ease,
     box-shadow var(--transition, 0.12s) ease,
     transform var(--transition, 0.12s) ease;
 }
@@ -1670,6 +1671,29 @@ html[data-theme="cozy"] .settings-fab:hover {
   box-shadow: 0 9px 24px rgba(96, 71, 46, 0.24);
 }
 html[data-theme="cozy"] .settings-fab:focus-visible { outline-color: var(--accent); }
+
+/* LyricalCinema: a quiet square settings button that reveals itself on hover. */
+html[data-app="lyricalCinema"] .settings-fab {
+  border-radius: 0;
+  background: transparent;
+  border-color: transparent;
+  color: transparent;
+  box-shadow: none;
+}
+html[data-app="lyricalCinema"] .settings-fab:hover,
+html[data-app="lyricalCinema"] .settings-fab:focus-visible {
+  background: var(--panel-2);
+  border-color: var(--border);
+  color: var(--text);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+html[data-theme="cozy"][data-app="lyricalCinema"] .settings-fab:hover,
+html[data-theme="cozy"][data-app="lyricalCinema"] .settings-fab:focus-visible {
+  background: var(--chrome);
+  border-color: color-mix(in srgb, var(--chrome) 62%, var(--border));
+  color: var(--text);
+  box-shadow: 0 6px 18px rgba(96, 71, 46, 0.18);
+}
 
 html[data-theme="cozy"] .zoom-controls {
   border-radius: 999px;

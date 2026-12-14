@@ -1766,6 +1766,7 @@ function showSlot(n) {
   }
   clearBodyTimers(appViewEl);
   tabs.active = slot.slot;
+  document.documentElement.dataset.app = slot.app || "";
   if (slot.app === "board") {
     delete appViewEl.dataset.appId;
     appViewEl.innerHTML = "";
@@ -4165,7 +4166,11 @@ function focusTile(id) {
 const settingsEl = document.getElementById("settings");
 const settingsPanel = document.querySelector(".settings-panel");
 
-document.getElementById("btn-settings").addEventListener("click", () => settingsEl.classList.remove("hidden"));
+document.getElementById("btn-settings").addEventListener("click", () => {
+  settingsEl.classList.remove("hidden");
+  const tabs = viewTabsConfig();
+  if (tabs.slots[(tabs.active || 1) - 1]?.app === "lyricalCinema") activateTab("cinema");
+});
 document.getElementById("btn-settings-close").addEventListener("click", () => settingsEl.classList.add("hidden"));
 
 // Fullscreen toggle (button + F11). Uses the window API when in Tauri.
@@ -9466,6 +9471,7 @@ function renderCinemaSettings() {
       </select>
     </label>
     <label><input id="lc-lowpower" type="checkbox" class="switch" ${s.lowPower ? "checked" : ""} /> Low power</label>
+    <label><input id="lc-autoreduce" type="checkbox" class="switch" ${s.autoReduce !== false ? "checked" : ""} /> Auto-reduce on low FPS</label>
     <label><input id="lc-debug" type="checkbox" class="switch" ${s.debug ? "checked" : ""} /> Debug HUD</label>
     <label>Reduced motion
       <select id="lc-reduced">
@@ -9522,6 +9528,7 @@ function renderCinemaSettings() {
   bind("#lc-clock", "idleClock", "checked");
   bind("#lc-clock24", "clock24", "checked");
   bind("#lc-lowpower", "lowPower", "checked");
+  bind("#lc-autoreduce", "autoReduce", "checked");
   bind("#lc-debug", "debug", "checked");
   bind("#lc-accent", "accent");
   bind("#lc-offset", "offsetMs", "number");
