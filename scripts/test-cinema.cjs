@@ -225,4 +225,70 @@ assert.strictEqual(clock.position(9000), 0);
 clock.offsetMs = 250;
 assert.strictEqual(clock.position(9000), 250);
 
+// offset is caller-owned: pause/resume and reset must not wipe it
+const offsetClock = new Core.LyricsClock();
+offsetClock.reset(1000, true, 0, 200000);
+offsetClock.offsetMs = 500;
+assert.strictEqual(offsetClock.position(0), 1500);
+offsetClock.sample(1100, false, 100, 200000);
+assert.strictEqual(offsetClock.offsetMs, 500);
+assert.strictEqual(offsetClock.position(100), 1600);
+offsetClock.sample(1100, true, 200, 200000);
+assert.strictEqual(offsetClock.offsetMs, 500);
+offsetClock.reset(2000, true, 300, 200000);
+assert.strictEqual(offsetClock.offsetMs, 500);
+assert.strictEqual(offsetClock.position(300), 2500);
+
+// a persistent 3s rewind snaps on the second backward sample
+const seekClock = new Core.LyricsClock();
+seekClock.reset(10000, true, 10000, 200000);
+seekClock.sample(7000, true, 11000, 200000);
+assert.strictEqual(seekClock.offsetMs, 0);
+seekClock.sample(7000, true, 12000, 200000);
+assert.ok(Math.abs(seekClock.position(12000) - 7000) < 5);
+
+// one-off backward jitter (single small report) does not snap backwards
+const jitterClock = new Core.LyricsClock();
+jitterClock.reset(10000, true, 10000, 200000);
+jitterClock.sample(8500, true, 11000, 200000);
+assert.ok(jitterClock.position(11000) > 10400, "jitter should not rewind");
+
+// tokenization: null and mixed Latin/CJK keep word boundaries
+assert.deepStrictEqual(Core.tokenize(null), []);
+assert.deepStrictEqual(Core.tokenize("I 愛 you"), ["I", "愛", "you"]);
+
+// forced split on a one-word line has no phantom empty unit
+const oneSplit = Core.composeLine("hello", { W: 1600, H: 900, layout: "split" });
+assert.strictEqual(oneSplit.units.length, 1);
+assert.ok(oneSplit.units.every((u) => u.ids.length > 0));
+
+// prototype-ish keys and lyric text do not leak inherited properties
+assert.strictEqual(Core.sceneFor("constructor"), null);
+assert.strictEqual(Core.sceneRegion({ type: "constructor" }).w, 1);
+assert.doesNotThrow(() => Core.composeLine("hello world", { ...opts, layout: "constructor" }));
+assert.ok(Core.transitions.includes(Core.pickTransition("line", "constructor", 0, null, false, null, 0.5, false)));
+const ctorLine = Core.prepLines([{ t_ms: 0, text: "constructor" }], 1000)[0];
+assert.strictEqual(ctorLine.rep, 0);
+
+// long-line split loops and supports numeric word timings
+const longWords = Array.from({ length: 30 }, (_, i) => "w" + i);
+const longLine = Core.prepLines([{ t_ms: 0, text: longWords.join(" ") }], 30000);
+assert.ok(longLine.length >= 3);
+assert.ok(longLine.every((l) => Core.tokenize(l.text).length <= 14));
+const numericWords = longWords.map((_, i) => i * 100);
+const numericSplit = Core.prepLines(
+  [{ t_ms: 0, text: longWords.join(" "), words: numericWords }],
+  30000
+);
+assert.ok(numericSplit[1].t_ms > numericSplit[0].t_ms, "numeric word times split the line");
+const whitespace = Core.prepLines(
+  [
+    { t_ms: 0, text: "hello there" },
+    { t_ms: 1000, text: "   " },
+    { t_ms: 2000, text: "after break" },
+  ],
+  5000
+);
+assert.strictEqual(whitespace[1].text, "");
+
 console.log("cinema core tests passed");

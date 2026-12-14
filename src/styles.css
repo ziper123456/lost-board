@@ -1680,7 +1680,8 @@ html[data-app="lyricalCinema"] .settings-fab {
   border-radius: 0;
   background: transparent;
   border-color: transparent;
-  color: transparent;
+  color: var(--muted);
+  opacity: 0.22;
   box-shadow: none;
 }
 html[data-app="lyricalCinema"] .settings-fab:hover,
@@ -1688,6 +1689,7 @@ html[data-app="lyricalCinema"] .settings-fab:focus-visible {
   background: var(--panel-2);
   border-color: var(--border);
   color: var(--text);
+  opacity: 1;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
 }
 html[data-theme="cozy"][data-app="lyricalCinema"] .settings-fab:hover,

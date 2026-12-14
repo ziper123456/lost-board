@@ -96,10 +96,11 @@
   }
 
   function tokenize(text) {
-    if (!CJK.test(text)) return String(text).split(/\s+/).filter(Boolean);
+    const value = String(text ?? "");
+    if (!CJK.test(value)) return value.split(/\s+/).filter(Boolean);
     const out = [];
     if (SEG) {
-      for (const sg of SEG.segment(text)) {
+      for (const sg of SEG.segment(value)) {
         const t = sg.segment.trim();
         if (!t) continue;
         if (!sg.isWordLike && out.length && /^[\p{P}\p{S}]+$/u.test(t)) {
@@ -109,10 +110,21 @@
         out.push(t);
       }
     } else for (const ch of String(text).replace(/\s+/g, "")) out.push(ch);
+    const cjkOnly = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+$/u;
     const m = [];
     for (const t of out) {
-      if (m.length && m[m.length - 1].length < 2 && CJK.test(t) && t.length < 2) m[m.length - 1] += t;
-      else m.push(t);
+      const prev = m[m.length - 1];
+      if (
+        prev &&
+        prev.length < 2 &&
+        cjkOnly.test(prev) &&
+        CJK.test(t) &&
+        t.length < 2
+      ) {
+        m[m.length - 1] += t;
+      } else {
+        m.push(t);
+      }
     }
     return m;
   }
@@ -434,9 +446,11 @@ function compColumn(words){
 // split: first half top-left, second half bottom-right in a contrasting face
 function compSplit(words){
   const h=Math.ceil(words.length/2),A=words.slice(0,h),B=words.slice(h),fa=pick(['f-serif','f-cond']),fb=fa==='f-serif'?pick(['f-cond','f-black']):'f-serif';
-  const ma=measure(A.join(' '),fa),mb=measure(B.join(' '),fb),fsa=Math.min(100*W*.66/ma.w,H*.3),fsb=Math.min(100*W*.66/mb.w,H*.3);
-  const wa=ma.w*fsa/100,wb=mb.w*fsb/100;
-  return[{ids:A.map((_,i)=>i),font:fa,fs:fsa,x:W*.07+wa/2,y:H*.33,r:0,mods:'',from:{x:W*.07+wa/2,y:H*.33,r:0,s:1}},
+  const ma=measure(A.join(' '),fa),fsa=Math.min(100*W*.66/Math.max(1,ma.w),H*.3),wa=ma.w*fsa/100;
+  const a={ids:A.map((_,i)=>i),font:fa,fs:fsa,x:W*.07+wa/2,y:H*.33,r:0,mods:'',from:{x:W*.07+wa/2,y:H*.33,r:0,s:1}};
+  if(!B.length)return[a];
+  const mb=measure(B.join(' '),fb),fsb=Math.min(100*W*.66/Math.max(1,mb.w),H*.3),wb=mb.w*fsb/100;
+  return[a,
          {ids:B.map((_,i)=>i+h),font:fb,fs:fsb,x:W*.93-wb/2,y:H*.67,r:0,mods:'acc',from:{x:W*.93-wb/2,y:H*.67,r:0,s:1}}];
 }
 // grid: words in reading order on a tidy grid, alternating upright / turned
@@ -859,8 +873,12 @@ function compRing(words){
     },
   };
 
+  function own(obj, key) {
+    return !!obj && Object.prototype.hasOwnProperty.call(obj, key);
+  }
+
   function sceneFor(type) {
-    return (type && SCENES[type]) || null;
+    return type && own(SCENES, type) ? SCENES[type] : null;
   }
 
   function sceneRegion(sec) {
@@ -872,10 +890,10 @@ function compRing(words){
     const n = words.length;
     const fits = (L) => (FITS[L] ? FITS[L](n, words, ctx) : true);
     if (ctx.adlibOnly) return "center";
-    if (forced && forced !== "auto" && forced !== "classic" && COMPS[forced]) {
+    if (forced && forced !== "auto" && forced !== "classic" && own(COMPS, forced)) {
       return fits(forced) ? forced : "flow";
     }
-    const scn = ctx.sec && SCENES[ctx.sec.type];
+    const scn = sceneFor(ctx.sec && ctx.sec.type);
     if (scn && !(ctx.dur && ctx.dur < 1.5) && n > 2) {
       const pool = scn.layouts.filter(fits);
       if (pool.length) {
@@ -888,7 +906,7 @@ function compRing(words){
     }
     const h = hashStr(words.join(" ").toLowerCase());
     let chaosEff = Math.max(0, Math.min(1, Number(ctx.chaos) || 0));
-    const scc = ctx.sec && SCENES[ctx.sec.type];
+    const scc = sceneFor(ctx.sec && ctx.sec.type);
     if (scc) chaosEff = Math.min(1, chaosEff * scc.chaos);
     if (chaosEff > 0 && n >= 3 && !(ctx.dur && ctx.dur < 1.5) && h % 100 < chaosEff * 100) {
       const pool = ["zigzag", "cross", "frame", "tower", "chaos"].filter(fits);
@@ -1041,8 +1059,8 @@ function compRing(words){
     // An explicit theme bypasses every pool. Check the theme list, not the
     // group table: THEME_SETS only contains the group names.
     if (THEME_NAMES.has(theme)) return theme;
-    const name = THEME_SETS[theme] ? theme : "mixed";
-    const scene = name === "mixed" && sec && SCENES[sec.type] ? SCENES[sec.type] : null;
+    const name = own(THEME_SETS, theme) ? theme : "mixed";
+    const scene = name === "mixed" && sec ? sceneFor(sec.type) : null;
     // A chorus always keeps the same shot for the same text. This branch runs
     // before the mood pools and still honours the scene pool when choreography
     // is active, matching the original order.
@@ -1149,7 +1167,7 @@ function compRing(words){
         break;
       }
     }
-    const num = {};
+    const num = Object.create(null);
     blocks.forEach((b) => {
       num[b.type] = (num[b.type] || 0) + 1;
       b.num = num[b.type];
@@ -1161,24 +1179,26 @@ function compRing(words){
 
   function prepLines(lines, durationMs) {
     const CREDIT =
-      /^(作词|作曲|编曲|制作|监制|混音|母带|和声|吉他|贝斯|鼓|录音|弦乐|出品|发行|producer|produced by|composer|composed by|lyricist|lyrics by|lyrics|written by|arrange|arranged by|mix|mixed by|master|كلمات|ألحان|الحان|توزيع|غناء|مكساج|ماستر|מילים|לחן|עיבוד)[^:：]{0,14}[:：]/i;
+      /^(作词|作曲|编曲|制作|监制|混音|母带|和声|吉他|贝斯|鼓|录音|弦乐|出品|发行|sakushi|sakkyoku|henkyoku|seisaku|ensou|kashi|producer|produced by|composer|composed by|lyricist|lyrics by|lyrics|written by|arrange|arranged by|mix|mixed by|master|كلمات|ألحان|الحان|توزيع|غناء|مكساج|ماستر|מילים|לחן|עיבוד)[^:：]{0,14}[:：]/i;
     const src = [];
-    for (const L0 of lines || []) {
-      if (L0.text && CREDIT.test(String(L0.text).trim())) continue;
+    for (const rawLine of lines || []) {
+      if (!rawLine || typeof rawLine !== "object") continue;
+      const text = rawLine.text == null ? "" : String(rawLine.text).trim();
+      const L0 = { ...rawLine, text };
+      if (text && CREDIT.test(text)) continue;
       const pv = src[src.length - 1];
-      if (pv && L0.text && pv.text && !pv.inst && L0.t_ms - pv.t_ms < 350) {
-        pv.text = pv.text + " " + L0.text;
-        pv.words = pv.words && L0.words && pv.words.length === tokenize(pv.text).length - tokenize(L0.text).length
+      if (pv && text && pv.text && !pv.inst && L0.t_ms - pv.t_ms < 350) {
+        pv.text = pv.text + " " + text;
+        pv.words = pv.words && L0.words && pv.words.length === tokenize(pv.text).length - tokenize(text).length
           ? pv.words.concat(L0.words)
           : null;
         continue;
       }
-      src.push({ ...L0 });
+      src.push(L0);
     }
     const out = [];
     for (let idx = 0; idx < src.length; idx++) {
-      const L0 = src[idx];
-      const L = { ...L0 };
+      let L = { ...src[idx] };
       if (L.text) {
         const ad = [...L.text.matchAll(/\(([^)]+)\)/g)].map((m) => m[1].trim()).filter(Boolean);
         if (ad.length) {
@@ -1189,39 +1209,40 @@ function compRing(words){
             L.words = null;
           } else {
             L.text = ad.join(" ");
+            L.words = null;
             L.adlibOnly = true;
           }
         }
-        const w = tokenize(L.text);
-        if (w.length > 14) {
-          const h = Math.ceil(w.length / 2);
+        // Split repeatedly until every chunk fits the 14-token budget.
+        for (let guard = 0; guard < 12 && tokenize(L.text).length > 14; guard++) {
+          const w = tokenize(L.text);
+          const h = Math.max(1, Math.min(14, Math.ceil(w.length / 2)));
           const n = src[idx + 1];
           const end = n ? n.t_ms : L.t_ms + 6000;
-          const tMid = L.words && L.words.length === w.length
-            ? Number(L.words[h].t_ms) || L.t_ms
+          const words = L.words && L.words.length === w.length ? L.words : null;
+          const timeOf = (entry) => (typeof entry === "number" ? entry : Number(entry && entry.t_ms) || 0);
+          const tMid = words
+            ? timeOf(words[h]) || L.t_ms
             : L.t_ms + ((end - L.t_ms) * w.slice(0, h).join(" ").length) / Math.max(1, w.join(" ").length);
-          out.push({
+          const sep = CJK.test(L.text) ? "" : " ";
+          const first = { ...L, text: w.slice(0, h).join(sep), words: words ? words.slice(0, h) : null };
+          L = {
             ...L,
-            text: w.slice(0, h).join(CJK.test(L.text) ? "" : " "),
-            words: L.words && L.words.length === w.length ? L.words.slice(0, h) : null,
-          });
-          out.push({
-            ...L,
-            t_ms: tMid,
-            text: w.slice(h).join(CJK.test(L.text) ? "" : " "),
-            words: L.words && L.words.length === w.length ? L.words.slice(h) : null,
+            t_ms: Math.max(L.t_ms, tMid),
+            text: w.slice(h).join(sep),
+            words: words ? words.slice(h) : null,
             adlib: null,
-          });
-          continue;
+          };
+          out.push(first);
         }
       }
       out.push(L);
     }
     const key = (t) => String(t || "").toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").trim();
-    const cnt = {};
+    const cnt = Object.create(null);
     for (const L of out) if (L.text) cnt[key(L.text)] = (cnt[key(L.text)] || 0) + 1;
     for (const L of out) L.chorus = !!(L.text && cnt[key(L.text)] > 1 && tokenize(L.text).length >= 2);
-    const seen = {};
+    const seen = Object.create(null);
     for (const L of out) {
       if (L.text) {
         const k = key(L.text);
@@ -1268,9 +1289,11 @@ function compRing(words){
         });
         const units = streamed.units;
         if (RTL.test(text)) {
+          if (streamed.wheel) streamed.wheel.cx = W - streamed.wheel.cx;
           for (const u of units) {
             u.x = W - u.x;
             if (u.r) u.r = -u.r;
+            if (u.theta != null) u.theta = 180 - u.theta;
             if (u.from) {
               u.from.x = W - u.from.x;
               if (u.from.r) u.from.r = -u.from.r;
@@ -1535,6 +1558,9 @@ function compRing(words){
 
   class LyricsClock {
     constructor() {
+      // External state: callers own the live offset and it must survive
+      // reset()/pause/resume/track changes.
+      this.offsetMs = 0;
       this.reset(0, false, 0);
     }
     reset(positionMs, playing, at, durationMs) {
@@ -1542,8 +1568,8 @@ function compRing(words){
       this.anchorAt = Number(at) || 0;
       this.playing = !!playing;
       this.durationMs = Math.max(0, Number(durationMs) || 0);
-      this.offsetMs = 0;
       this.lastDelta = 0;
+      this.backCount = 0;
     }
     sample(positionMs, playing, at, durationMs) {
       const pos = Math.max(0, Number(positionMs) || 0);
@@ -1557,17 +1583,21 @@ function compRing(words){
       const predicted = this.anchorPos + (now - this.anchorAt);
       const delta = pos - predicted;
       this.lastDelta = delta;
-      if (!wasPlaying || delta > 2000 || delta < -4000) {
+      if (delta < -1000) this.backCount = (this.backCount || 0) + 1;
+      else this.backCount = 0;
+      // A one-off 1–2 s backward report is normal SMTC jitter. Two consecutive
+      // backward reports (or a single large jump) are a real seek.
+      if (!wasPlaying || delta > 2000 || delta < -4000 || this.backCount >= 2) {
         this.anchorPos = pos;
         this.anchorAt = now;
+        this.backCount = 0;
       } else if (delta > 0) {
         // Reports are quantised/delayed; correct forward quickly, but never
         // drag the lyric clock backwards on small noisy samples.
         this.anchorPos = predicted + Math.min(delta, 600) * 0.6;
         this.anchorAt = now;
       } else {
-        // A 1–2 s backward report is normal SMTC jitter, not a seek. Only a
-        // real seek (handled above) may move the clock backwards.
+        // Keep small backward noise from moving the clock backwards.
         this.anchorPos = predicted + delta * 0.03;
         this.anchorAt = now;
       }

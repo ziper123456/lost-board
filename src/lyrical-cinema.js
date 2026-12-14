@@ -57,28 +57,148 @@
     autosync: true,
   };
 
-  function settings(ctx) {
-    if (!ctx.state.apps || typeof ctx.state.apps !== "object") ctx.state.apps = {};
-    const app = (ctx.state.apps.lyricalCinema = ctx.state.apps.lyricalCinema || {});
-    if (!app.settings || typeof app.settings !== "object") app.settings = {};
-    if (app.hiddenSongs) {
-      delete app.hiddenSongs;
-      try {
-        ctx.saveState?.();
-      } catch {}
-    }
-    const s = app.settings;
+  function escAttr(value) {
+    return String(value == null ? "" : value).replace(/[&<>"']/g, (ch) => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    })[ch]);
+  }
+
+  function enumList(values, fallback) {
+    return Array.from(new Set([...(values || []), ...fallback]));
+  }
+
+  const NUM_RANGES = {
+    intensity: [0, 100],
+    reactivity: [0, 100],
+    chaos: [0, 100],
+    cameraAmount: [0, 100],
+    dim: [0, 100],
+    infoSize: [60, 160],
+    hudLift: [0, 20],
+    clockSize: [50, 180],
+    offsetMs: [-2000, 2000],
+  };
+  const BOOL_KEYS = [
+    "mood", "wordSync", "carry", "choreo", "invert", "glow", "flashes", "autoAccent",
+    "showInfo", "idleClock", "clock24", "romanize", "lowPower", "autoReduce", "debug", "autosync",
+  ];
+  const COLOR_KEYS = ["bgColor", "accent"];
+  const HEX_RE = /^#[0-9a-f]{6}$/i;
+
+  function enumMap() {
+    const layouts = enumList(Core && Core.layouts, ["flow", "stack", "hero"]);
+    const transitions = enumList(
+      [...(Core && Core.transitions ? Core.transitions : []), ...(Core && Core.transitionGroups ? Core.transitionGroups : [])],
+      ["mixed", "fade", "rise", "wipe", "pop", "slam"]
+    );
+    return {
+      layout: enumList(["auto", "classic"], layouts),
+      transition: enumList(["mixed"], transitions),
+      camera: ["off", "auto", "drift", "subtle", "follow", "vertical", "stream"],
+      background: ["art", "gradient", "solid", "color", "anim", "drift"],
+      pauseMode: ["dim", "clock"],
+      reduceMotion: ["auto", "on", "off"],
+      typeface: [
+        "auto", "be-vietnam", "playfair", "oswald", "anton", "roboto-mono",
+        "system-serif", "system-sans", "system-mono",
+      ],
+    };
+  }
+
+  /// Merge defaults, migrate legacy values once, and coerce every field to the
+  /// type/range the settings UI and renderer expect. Returns true if modified.
+  function normalizeSettings(s) {
+    if (!s || typeof s !== "object") return false;
+    let changed = false;
     for (const [k, v] of Object.entries(DEFAULTS)) {
-      if (s[k] === undefined) s[k] = v;
+      if (s[k] === undefined) {
+        s[k] = v;
+        changed = true;
+      }
     }
     if (!s.__replicaDefaults) {
       if (s.accent === "#ff9a62") s.accent = "#ff4d6e";
       if (s.bgColor === "#050507") s.bgColor = "#0f0f14";
       if (s.pauseMode === "dim") s.pauseMode = "clock";
       s.__replicaDefaults = true;
+      changed = true;
     }
-    if (!["off", "auto", "drift", "subtle", "follow", "vertical", "stream"].includes(s.camera)) s.camera = "auto";
-    return s;
+    if (s.settingsVersion !== 2) {
+      s.settingsVersion = 2;
+      changed = true;
+    }
+    for (const [key, [min, max]] of Object.entries(NUM_RANGES)) {
+      const n = Number(s[key]);
+      if (!Number.isFinite(n)) {
+        s[key] = DEFAULTS[key];
+        changed = true;
+      } else {
+        const clamped = Math.max(min, Math.min(max, n));
+        if (clamped !== s[key]) {
+          s[key] = clamped;
+          changed = true;
+        }
+      }
+    }
+    const fps = Number(s.fpsCap);
+    const nextFps = fps === 60 ? 60 : 30;
+    if (nextFps !== s.fpsCap) {
+      s.fpsCap = nextFps;
+      changed = true;
+    }
+    for (const key of BOOL_KEYS) {
+      if (typeof s[key] !== "boolean") {
+        s[key] = !!DEFAULTS[key];
+        changed = true;
+      }
+    }
+    const enums = enumMap();
+    for (const [key, allowed] of Object.entries(enums)) {
+      if (!allowed.includes(s[key])) {
+        s[key] = DEFAULTS[key] && allowed.includes(DEFAULTS[key]) ? DEFAULTS[key] : allowed[0];
+        changed = true;
+      }
+    }
+    for (const key of COLOR_KEYS) {
+      if (typeof s[key] !== "string" || !HEX_RE.test(s[key])) {
+        s[key] = DEFAULTS[key];
+        changed = true;
+      }
+    }
+    if (typeof s.sessionId !== "string") {
+      s.sessionId = "";
+      changed = true;
+    }
+    return changed;
+  }
+
+  function settings(ctx) {
+    if (!ctx.state.apps || typeof ctx.state.apps !== "object") ctx.state.apps = {};
+    if (!ctx.state.apps.lyricalCinema || typeof ctx.state.apps.lyricalCinema !== "object") {
+      ctx.state.apps.lyricalCinema = {};
+    }
+    const app = ctx.state.apps.lyricalCinema;
+    if (!app.settings || typeof app.settings !== "object") app.settings = {};
+    let dirty = normalizeSettings(app.settings);
+    if (Object.prototype.hasOwnProperty.call(app, "hiddenSongs")) {
+      delete app.hiddenSongs;
+      dirty = true;
+    }
+    if (dirty) {
+      try {
+        ctx.saveState?.();
+      } catch {}
+    }
+    return app.settings;
+  }
+
+  function numSetting(value, fallback) {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : fallback;
   }
 
   function reduceMotion(s) {
@@ -137,13 +257,14 @@
   APPS.lyricalCinema = {
     label: "LyricalCinema",
     defaults: DEFAULTS,
+    normalizeSettings,
     mount(container, ctx) {
       const s = settings(ctx);
       const CoreRef = Core || window.LyricsCinemaCore;
-      const reduced = reduceMotion(s);
+      let reduced = reduceMotion(s);
 
       container.innerHTML = `
-        <div class="lc-app${reduced ? " lc-reduced" : ""}${s.lowPower ? " lc-lowpower" : ""}" data-cinema-face="${s.typeface || "auto"}">
+        <div class="lc-app${reduced ? " lc-reduced" : ""}${s.lowPower ? " lc-lowpower" : ""}" data-cinema-face="${escAttr(s.typeface || "auto")}">
           <div class="lc-bg" aria-hidden="true"></div>
           <div class="lc-blobs" aria-hidden="true"></div>
           <div class="lc-scrim" aria-hidden="true"></div>
@@ -170,15 +291,26 @@
             <button data-lc="earlier" title="Lyrics earlier">−100 ms</button>
             <button data-lc="later" title="Lyrics later">+100 ms</button>
             <button data-lc="reset" title="Reset this track offset">Reset</button>
-            <button data-lc="romanize" class="lc-rom" aria-pressed="true" title="Romanize Japanese/Korean lyrics">RO</button>
+            <button data-lc="romanize" class="lc-rom" aria-label="Toggle romanization" aria-pressed="true" title="Romanize Japanese/Korean lyrics">RO</button>
             <button data-lc="reload" title="Reload lyrics">Reload</button>
             <button data-lc="import" title="Import an .lrc for this track">Import LRC</button>
+            <button data-lc="remove" title="Remove the imported LRC for this track" hidden>Remove LRC</button>
           </div>
           <div class="lc-status" aria-live="polite"></div>
           <div class="lc-degraded" hidden>Cinema reduced for performance</div>
         </div>`;
 
       const root = container.querySelector(".lc-app");
+      const reduceMq = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+      const onReduceChange = () => {
+        if (s.reduceMotion !== "auto") return;
+        reduced = !!(reduceMq && reduceMq.matches);
+        root.classList.toggle("lc-reduced", reduced);
+      };
+      if (reduceMq && reduceMq.addEventListener) {
+        reduceMq.addEventListener("change", onReduceChange);
+        ctx.addTimer(container, () => reduceMq.removeEventListener("change", onReduceChange));
+      }
       const stage = root.querySelector(".lc-stage");
       const cameraEl = root.querySelector(".lc-camera");
       const measEl = root.querySelector(".lc-meas");
@@ -248,6 +380,7 @@
       let camWordAnim = null;
       let camLastPunch = 0;
       let camLastNudge = 0;
+      let camRestoreRaf = 0;
       let camLastLine = -9;
       let camFollowCalls = 0;
       let camFollowInfo = null;
@@ -340,6 +473,12 @@
       let lyricsPending = false;
       let lastStatusText = "";
       let lastSpotify = null;
+      let lyricsRetryable = false;
+      let emptyCardShown = false;
+      let lastTitle = "";
+      let lastArtist = "";
+      let lastGlowEm = "";
+      let lastProgress = "";
       let idleSince = performance.now();
       const clock = new CoreRef.LyricsClock();
 
@@ -396,8 +535,8 @@
         romBtn.classList.toggle("on", s.romanize === true);
         romBtn.setAttribute("aria-pressed", s.romanize === true ? "true" : "false");
         romBtn.title = s.romanize
-          ? "Romanization on — show native Japanese/Korean lyrics"
-          : "Romanization off — show romaji/romaja";
+          ? "Romanization on — show romaji/romaja"
+          : "Romanization off — show native Japanese/Korean lyrics";
       }
 
       refreshRomUI();
@@ -557,7 +696,7 @@
         }
         root.style.setProperty("--lc-accent", safe);
         root.style.setProperty("--lc-accent-2", (track && track.secondary) || safe);
-        root.style.setProperty("--lc-dim", String((Number(s.dim) || 55) / 100));
+        root.style.setProperty("--lc-dim", String(numSetting(s.dim, 55) / 100));
         if (s.background === "anim") renderBlobs("anim");
       }
 
@@ -712,6 +851,9 @@
         softArtPending = src;
         const img = new Image();
         img.decoding = "async";
+        // Spotify CDN sends CORS headers; without this the canvas is tainted
+        // and toDataURL()/getImageData() throw.
+        img.crossOrigin = "anonymous";
         img.onload = () => {
           if (softArtPending === src) softArtPending = "";
           if (!alive || !track || track.art !== src) return;
@@ -761,6 +903,7 @@
         artAccentPending = src;
         const img = new Image();
         img.decoding = "async";
+        img.crossOrigin = "anonymous";
         img.onload = () => {
           if (artAccentPending === src) artAccentPending = "";
           if (!alive || !track || track.art !== src) return;
@@ -810,14 +953,23 @@
       }
 
       function setBackground() {
+        root.classList.toggle("lc-invert", !!s.invert);
         if (!track) return;
         bg.classList.remove("lc-bg-anim", "lc-bg-drift");
-        root.classList.toggle("lc-invert", !!s.invert);
         const accent = autoAccentColor();
         const second = track.secondary || accent;
         const mode = s.background || "art";
         renderBlobs(mode);
         if (track.art) {
+          if (track.art !== lastArt) {
+            // Drop the previous track's processed cover immediately; show the
+            // new art directly until the blurred/softened copy is ready.
+            softArtSrc = "";
+            softArtBg = "";
+            softCoverArt = "";
+            softArtPending = "";
+            cover.style.backgroundImage = `url("${track.art}")`;
+          }
           lastArt = track.art;
           if (softArtSrc !== track.art) softenArt(track.art);
           extractArtAccent(track.art);
@@ -920,7 +1072,8 @@
       }
 
       function renderHud() {
-        hud.hidden = !s.showInfo;
+        const hudHidden = !s.showInfo || !track;
+        if (hud.hidden !== hudHidden) hud.hidden = hudHidden;
         const nowMs = performance.now();
         const paused = !track || !track.playing;
         const dimHold =
@@ -943,19 +1096,40 @@
         root.classList.toggle("lc-pause-dim", !!paused && !idle && s.pauseMode === "dim");
         if (idle && lineEl) clearStage();
         if (!track) {
-          titleEl.textContent = "";
-          artistEl.textContent = "";
-          progress.style.transform = "scaleX(0)";
+          if (lastTitle !== "") {
+            lastTitle = "";
+            titleEl.textContent = "";
+          }
+          if (lastArtist !== "") {
+            lastArtist = "";
+            artistEl.textContent = "";
+          }
+          if (lastProgress !== "scaleX(0)") {
+            lastProgress = "scaleX(0)";
+            progress.style.transform = lastProgress;
+          }
           renderStatus();
           return;
         }
-        titleEl.textContent = track.title || "Unknown title";
-        artistEl.textContent = track.artist || "";
+        const title = track.title || "Unknown title";
+        const artist = track.artist || "";
+        if (title !== lastTitle) {
+          lastTitle = title;
+          titleEl.textContent = title;
+        }
+        if (artist !== lastArtist) {
+          lastArtist = artist;
+          artistEl.textContent = artist;
+        }
         const span = lyrics && lyrics.spanMs ? lyrics.spanMs : 0;
         const durMs =
           span > 30000 && (!track.duration_ms || track.duration_ms > span * 1.6) ? span : track.duration_ms || 0;
         const now = clock.position(performance.now());
-        progress.style.transform = `scaleX(${durMs ? Math.min(1, now / durMs) : 0})`;
+        const scale = `scaleX(${durMs ? Math.min(1, now / durMs) : 0})`;
+        if (scale !== lastProgress) {
+          lastProgress = scale;
+          progress.style.transform = scale;
+        }
         renderStatus();
       }
 
@@ -1017,11 +1191,10 @@
               healthBadAt = now;
             }
           }
-          if ((!lyrics || !lyrics.synced || !lyrics.synced.length) && now - lastLyricsRetry > 60000) {
-            lastLyricsRetry = now;
-            healthHeals++;
-            void loadLyrics(track);
-          } else if (!empty.hidden && now - lastLyricsRetry > 60000) {
+          // Only retry a load that actually failed. Stable plain/instrumental/
+          // negative results must not tear down the title/break line every
+          // minute, and a cached reload should not flash the loading state.
+          if (lyricsRetryable && !lyricsPending && now - lastLyricsRetry > 60000) {
             lastLyricsRetry = now;
             healthHeals++;
             void loadLyrics(track);
@@ -1041,6 +1214,10 @@
       // the individual translate/rotate properties carry the fall, exactly like
       // the wallpaper. Rectangles are viewport-based, so camera scaling is included.
       function fallOut(el, stagger, exitFast) {
+        if (reduced) {
+          el.style.opacity = "0";
+          return 0;
+        }
         const nodes = [...el.querySelectorAll(".lc-unit")];
         const vh = window.innerHeight || stage.clientHeight || 1;
         const f = exitFast || 1;
@@ -1180,7 +1357,7 @@
       function cameraPick() {
         const sec = currentSec && currentSec.type;
         const base = { verse: 0.25, pre: 0.4, chorus: 0.6, bridge: 0.3 }[sec] ?? 0.35;
-        const amt = Math.max(0, Math.min(100, Number(s.cameraAmount) || 50)) / 50;
+        const amt = Math.max(0, Math.min(100, numSetting(s.cameraAmount, 50))) / 50;
         const want = Math.min(1, base * amt);
         const h = (CoreRef.hashStr((lineText || "").toLowerCase() + "|cam|" + (lineRep || 0)) % 1000) / 1000;
         const prev = camLastLine === lineIndex - 1 && sec !== "chorus";
@@ -1244,8 +1421,11 @@
         cameraEl.style.transition = instant ? "none" : `transform ${Math.max(1, ms)}ms cubic-bezier(.33,0,.2,1)`;
         cameraEl.style.transform = `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) scale(${scale.toFixed(3)})`;
         canvasCameraSync(tx, ty, scale, instant ? 0 : ms);
+        if (camRestoreRaf) cancelAnimationFrame(camRestoreRaf);
         if (instant) {
-          requestAnimationFrame(() => {
+          camRestoreRaf = requestAnimationFrame(() => {
+            camRestoreRaf = 0;
+            if (die()) return;
             cameraEl.style.transition = "transform 550ms cubic-bezier(.33,0,.2,1)";
           });
         }
@@ -1300,7 +1480,7 @@
       }
 
       function pruneCanvas() {
-        if (!canvasLive.length) return;
+        if (die() || !canvasLive.length) return;
         for (let i = canvasLive.length - 1; i >= 0; i--) {
           const el = canvasLive[i].el;
           if (!el.isConnected) {
@@ -1430,6 +1610,7 @@
       }
 
       function pruneStream() {
+        if (die()) return;
         if (!streamLive.length) return;
         for (let i = streamLive.length - 1; i >= 0; i--) {
           const el = streamLive[i].el;
@@ -1663,7 +1844,7 @@
             const ang = (CoreRef.hashStr(String(wordEl.textContent || "") + "|drift") % 628) / 100;
             const d = Math.min(W2, H2) * 0.035;
             camHoldTimer = setTimeout(() => {
-              if (!camFollow || lastHot !== wordEl) return;
+              if (die() || !camFollow || lastHot !== wordEl) return;
               setCamera(tx + Math.cos(ang) * d, ty + Math.sin(ang) * d, camZ, false, Math.max(300, (hold - 0.48) * 1000));
             }, 480);
           }
@@ -1968,7 +2149,7 @@
       }
 
       function ensureCurrentVisible() {
-        if (!lineEl || !units.length || !camOn()) return;
+        if (die() || !lineEl || !units.length || !camOn()) return;
         const sr = stage.getBoundingClientRect();
         if (!sr.width) return;
         const active =
@@ -2226,7 +2407,7 @@
           index,
           nextSec: next && next.sec ? next.sec : null,
           chaos: (() => {
-            const base = Math.max(0, Math.min(1, (Number(s.chaos) || 35) / 100));
+            const base = Math.max(0, Math.min(1, numSetting(s.chaos, 35) / 100));
             return s.mood === false ? base : Math.min(1, base * (0.45 + (Number(mood.intensity) || 0.5) * 1.1));
           })(),
           repetition: line.rep || 0,
@@ -2526,7 +2707,7 @@
             geo: { x: u.x, y: u.y, r: u.r || 0, fs: u.fs, theta: u.theta },
           });
         }
-        if (theme === "collide") {
+        if (theme === "collide" && !reduced) {
           // Original collide entrance: pair neighbours, fly in from outside the
           // section, hit just past the midpoint, overshoot, then settle.
           const C = units.filter((r) => r.collide);
@@ -2620,7 +2801,7 @@
         const Rt = Math.max(0, Math.min(1, (Number(s.reactivity) || 0) / 100));
         if (Rt < 0.1) return;
         const kind = CoreRef.wordFxKind(word);
-        const R = Math.max(0.2, (Number(s.intensity) || 55) / 100);
+        const R = Math.max(0.2, numSetting(s.intensity, 55) / 100);
         const A = (kf, o) => {
           try {
             el.animate(kf, Object.assign({ easing: "cubic-bezier(.2,.8,.3,1)" }, o));
@@ -2712,7 +2893,7 @@
         lastSweepAt = now;
         const current = lineEl && lineEl.dataset ? lineEl.dataset.lineIndex : null;
         const seen = new Set();
-        for (const el of document.querySelectorAll(".lc-line")) {
+        for (const el of root.querySelectorAll(".lc-line")) {
           const k = el.dataset ? el.dataset.lineIndex : "";
           if (!k) continue;
           if (k === current) {
@@ -2816,7 +2997,7 @@
           const visible = pos + 0.12 >= at;
           const on = pos >= at;
           w.el.classList.toggle("is-on", visible);
-          if (on && at >= hotAt) {
+          if (s.wordSync && on && at >= hotAt) {
             hot = w.el;
             hotAt = at;
           }
@@ -2908,15 +3089,22 @@
         }
         let lines = base.synced;
         if (!romanLang) {
-          romanLang = await resolveRomanLang(lines);
+          // Check the token before writing the shared language; a stale
+          // detection from the previous track must not label the next one.
+          const detected = await resolveRomanLang(lines);
           if (my !== lyricsToken || die()) return;
+          romanLang = detected;
         }
         refreshRomUI();
         if (s.romanize && romanLang) {
           const trackKeyNow = window.LyricsUtil
             ? window.LyricsUtil.trackKey(tk)
             : `${tk.title}|${tk.artist}|${tk.album}|${tk.duration_ms || 0}`;
-          const cacheKey = `${trackKeyNow}|${romanLang}`;
+          const sourceTexts = lines.map((L) => (L && L.text) || "");
+          const content = window.LyricsUtil && window.LyricsUtil.linesKey
+            ? window.LyricsUtil.linesKey(sourceTexts)
+            : String(sourceTexts.length);
+          const cacheKey = `${trackKeyNow}|${romanLang}|${content}`;
           let rom = romanCache.get(cacheKey);
           if (rom && rom.length !== lines.length) {
             romanCache.delete(cacheKey);
@@ -2924,10 +3112,7 @@
           }
           if (!rom) {
             try {
-              rom = await ctx.native.lyricsRomanize(
-                lines.map((L) => (L && L.text) || ""),
-                romanLang
-              );
+              rom = await ctx.native.lyricsRomanize(sourceTexts, romanLang);
             } catch {
               rom = null;
             }
@@ -2936,9 +3121,11 @@
             else rom = null;
           }
           if (rom) {
-            lines = lines.map((L, i) =>
-              L && rom[i] && rom[i].trim() ? { ...L, text: rom[i], words: null } : L
-            );
+            lines = lines.map((L, i) => {
+              const next = rom[i] && rom[i].trim();
+              if (!L || !next || next === L.text) return L;
+              return { ...L, text: next, words: null };
+            });
           }
         }
         if (CoreRef.prepLines) {
@@ -2953,21 +3140,31 @@
         }
       }
 
+      function refreshRemoveUI() {
+        const btn = root.querySelector('[data-lc="remove"]');
+        if (!btn) return;
+        btn.hidden = !(lyrics && String(lyrics.source || "").toLowerCase().includes("local"));
+      }
+
       function finishLyrics(tk) {
         if (die()) return;
         lyricsPending = false;
+        lyricsRetryable = false;
         statusOverride = "";
         const hasSynced = !!(lyrics && lyrics.synced && lyrics.synced.length);
         if (!hasSynced) {
           clearStage();
           empty.hidden = true;
           empty.innerHTML = "";
+          emptyCardShown = false;
           lineIndex = -2;
           if (track === tk) buildLine(-1);
         } else {
           empty.hidden = true;
+          emptyCardShown = false;
           lineIndex = -2;
         }
+        refreshRemoveUI();
       }
 
       async function loadLyrics(tk) {
@@ -2977,6 +3174,7 @@
           nativeLyrics = null;
           romanLang = "";
           lyricsPending = false;
+          lyricsRetryable = false;
           statusOverride = "";
           refreshRomUI();
           clearStage();
@@ -2987,7 +3185,10 @@
         nativeLyrics = null;
         romanLang = "";
         lyricsPending = true;
+        lyricsRetryable = false;
         resetAutoSync();
+        refreshRomUI();
+        refreshRemoveUI();
         clearStage();
         try {
           const res = await ctx.native.lyricsGet(tk.title, tk.artist, tk.album, tk.duration_ms || 0);
@@ -2998,6 +3199,7 @@
           if (my === lyricsToken) {
             nativeLyrics = null;
             lyrics = null;
+            lyricsRetryable = true;
           }
         }
         if (my !== lyricsToken) return;
@@ -3022,9 +3224,12 @@
         } catch {
           /* artwork is optional */
         } finally {
-          if (coverPendingKey === key) coverPendingKey = "";
-          // Remember misses too: retrying every 500 ms would hammer iTunes.
-          coverTriedKey = key;
+          // Only the request that still owns this track may mark it tried;
+          // a stale lookup from the previous track must not clobber the new one.
+          if (coverPendingKey === key) {
+            coverPendingKey = "";
+            coverTriedKey = key;
+          }
         }
       }
 
@@ -3044,9 +3249,10 @@
         } catch {
           /* palette is optional */
         } finally {
-          if (palettePendingKey === key) palettePendingKey = "";
-          // A failed cover download must not retry on every poll.
-          paletteTriedKey = key;
+          if (palettePendingKey === key) {
+            palettePendingKey = "";
+            paletteTriedKey = key;
+          }
         }
       }
 
@@ -3075,6 +3281,10 @@
           currentSec = null;
           lastPos = 0;
           statusOverride = "NEXT SONG…";
+          lyricsRetryable = false;
+          empty.hidden = true;
+          emptyCardShown = false;
+          empty.innerHTML = "";
           CoreRef.resetStream?.();
           resetAutoSync();
           mood.intensity = 0.5;
@@ -3099,6 +3309,9 @@
         if (clock.durationMs !== next.duration_ms || changed) clock.durationMs = next.duration_ms;
         if (changed) clock.reset(next.position_ms, next.playing, at, next.duration_ms);
         else clock.sample(next.position_ms, next.playing, at, next.duration_ms);
+        // `LyricsClock.reset()/sample()` must never be the only writer of the
+        // offset; re-apply the global + per-track + autosync total.
+        clock.offsetMs = totalOffset();
         setAccent();
       }
 
@@ -3344,7 +3557,7 @@
       // Original collide impact: the accent light snaps to the meeting point and
       // flashes, and every settled word gets a 1.05 -> 1 settle pulse.
       function impactFlash(x, y) {
-        if (reduced) return;
+        if (die() || reduced) return;
         try {
           if (s.glow !== false) {
             glow.style.transition = "none";
@@ -3464,7 +3677,10 @@
           Math.min(1, (0.42 + audio.low * 0.25 * R + heat * 0.2 * R) * (scn ? scn.bg : 1))
         );
         const glowEm = (Math.round((0.08 + audio.vocal * 0.22 * R) / 0.04) * 0.04).toFixed(2);
-        root.style.setProperty("--lc-glow", `${glowEm}em`);
+        if (glowEm !== lastGlowEm) {
+          lastGlowEm = glowEm;
+          root.style.setProperty("--lc-glow", `${glowEm}em`);
+        }
       }
 
       function onSpectrum(payload) {
@@ -3583,7 +3799,9 @@
       }
 
       function audioWanted() {
-        return (Number(s.reactivity) || 0) > 0 || !!s.autosync;
+        // Values 1–9 are intentionally "off" for visuals; do not start the
+        // capture thread for a value the renderer will ignore.
+        return numSetting(s.reactivity, 0) >= 10 || !!s.autosync;
       }
 
       function startAudio() {
@@ -3634,11 +3852,37 @@
           applyTrack(normalizeSpotify(lastSpotify), performance.now());
           return;
         }
+        if (!track && emptyCardShown) return;
+        // Transition to a clean idle state once, not every 1.5 s.
+        lyricsToken++;
         track = null;
         trackKey = "";
+        lyrics = null;
+        nativeLyrics = null;
+        romanLang = "";
+        lyricsPending = false;
+        lyricsRetryable = false;
+        statusOverride = "";
+        lastStatusText = "";
+        statusEl.textContent = "";
+        refreshRomUI();
+        refreshRemoveUI();
         clearStage();
-        empty.innerHTML = `<div class="lc-empty-card"><div class="lc-empty-disc" aria-hidden="true"></div><h2>LyricalCinema</h2><p>Play something in any Windows player.</p><p class="muted">Spotify, VLC, a browser, Media Player — SMTC is enough.</p></div>`;
+        resetAutoSync();
+        clock.reset(0, false, performance.now(), 0);
+        clock.offsetMs = totalOffset();
+        lastArtKey = "";
+        lastArt = "";
+        softArtSrc = "";
+        softArtBg = "";
+        softCoverArt = "";
+        softArtPending = "";
+        cover.style.backgroundImage = "none";
+        bg.classList.remove("lc-bg-anim", "lc-bg-drift");
+        setBgFallback();
+        empty.innerHTML = `<div class="lc-empty-card"><div class="lc-empty-disc" aria-hidden="true"></div><h2>LyricalCinema</h2><p>Play something in any Windows player.</p><p class="muted">Spotify, VLC, a browser, Media Player - SMTC is enough.</p></div>`;
         empty.hidden = false;
+        emptyCardShown = true;
         hud.hidden = true;
       }
 
@@ -3689,27 +3933,56 @@
           void loadLyrics(track);
         } else if (action === "import") {
           if (track) {
+            const tk = track;
             void (async () => {
               try {
                 const res = await ctx.native.lyricsImportLocal(
-                  track.title,
-                  track.artist,
-                  track.album,
-                  track.duration_ms || 0
+                  tk.title,
+                  tk.artist,
+                  tk.album,
+                  tk.duration_ms || 0
                 );
+                if (track !== tk) return;
                 if (res && res.synced && res.synced.length) {
                   nativeLyrics = res;
                   romanLang = "";
                   romanCache.clear();
+                  ctx.invalidateLyricsCaches?.();
+                  refreshRomUI();
                   const my = ++lyricsToken;
                   lyricsPending = true;
-                  await applyLyrics(track, my);
+                  await applyLyrics(tk, my);
                   if (my !== lyricsToken) return;
-                  finishLyrics(track);
+                  finishLyrics(tk);
                   ctx.saveState();
                 }
               } catch (e) {
                 console.error("Import LRC failed", e);
+              }
+            })();
+          }
+        } else if (action === "remove") {
+          if (track) {
+            const tk = track;
+            void (async () => {
+              try {
+                await ctx.native.lyricsLocalRemove(
+                  tk.title,
+                  tk.artist,
+                  tk.album,
+                  tk.duration_ms || 0
+                );
+                if (track !== tk) return;
+                romanCache.clear();
+                ctx.invalidateLyricsCaches?.();
+                romanLang = "";
+                nativeLyrics = null;
+                lyrics = null;
+                refreshRomUI();
+                refreshRemoveUI();
+                await loadLyrics(tk);
+              } catch (e) {
+                console.error("Remove LRC failed", e);
               }
             })();
           }
@@ -3738,6 +4011,14 @@
         animation = 0;
         if (mediaTimer) clearInterval(mediaTimer);
         mediaTimer = 0;
+        if (camRestoreRaf) cancelAnimationFrame(camRestoreRaf);
+        camRestoreRaf = 0;
+        if (camHoldTimer) clearTimeout(camHoldTimer);
+        if (streamEnsureTimer) clearTimeout(streamEnsureTimer);
+        if (streamPruneTimer) clearTimeout(streamPruneTimer);
+        camHoldTimer = 0;
+        streamEnsureTimer = 0;
+        streamPruneTimer = 0;
         if (unlistenSpectrum) {
           try {
             unlistenSpectrum();
@@ -3770,6 +4051,7 @@
       });
 
       setAccent();
+      root.classList.toggle("lc-invert", !!s.invert);
       root.classList.toggle("lc-glow-on", !!s.glow);
       root.classList.toggle("lc-drift", s.camera === "drift" && !reduced);
       root.style.setProperty("--lc-info-size", String((Number(s.infoSize) || 100) / 100));
@@ -3793,6 +4075,43 @@
       pollMedia();
       lastFrame = performance.now();
       animation = requestAnimationFrame(loop);
+
+      // Apply settings edited in the Cinema settings tab without unmounting:
+      // keeps the media poller, spectrum thread and the current line alive.
+      function applyLiveSettings() {
+        reduced = reduceMotion(s);
+        root.classList.toggle("lc-reduced", reduced);
+        root.classList.toggle("lc-lowpower", !!s.lowPower);
+        root.classList.toggle("lc-invert", !!s.invert);
+        root.classList.toggle("lc-glow-on", !!s.glow);
+        root.classList.toggle("lc-drift", s.camera === "drift" && !reduced);
+        root.dataset.cinemaFace = s.typeface || "auto";
+        root.style.setProperty("--lc-info-size", String(numSetting(s.infoSize, 100) / 100));
+        root.style.setProperty("--lc-hud-lift", String(numSetting(s.hudLift, 0)));
+        root.style.setProperty("--lc-clock-size", String(numSetting(s.clockSize, 100) / 100));
+        root.style.setProperty("--lc-dim", String(numSetting(s.dim, 55) / 100));
+        setAccent();
+        setBackground();
+        refreshRomUI();
+        refreshRemoveUI();
+        refreshOffsetUI();
+        clock.offsetMs = totalOffset();
+        lineIndex = -2;
+        if (audioWanted()) {
+          if (!unlistenSpectrum) startAudio();
+          else void ctx.native.cinemaAudioStart?.().catch(() => {});
+        } else {
+          if (unlistenSpectrum) {
+            try {
+              unlistenSpectrum();
+            } catch {}
+            unlistenSpectrum = null;
+          }
+          void ctx.native.cinemaAudioStop?.().catch(() => {});
+        }
+      }
+
+      return { setSettings: applyLiveSettings };
     },
 
     unmount(container, ctx) {
