@@ -3510,11 +3510,13 @@ async fn lyrics_import_local(
     .map_err(|e| e.to_string())??;
 
     ensure_local_lyrics_loaded(&app);
-    {
-        let mut map = local_lyrics().lock().unwrap();
-        map.insert(local_lyrics_key(&title, &artist, &album), parsed.clone());
+    let key = local_lyrics_key(&title, &artist, &album);
+    local_lyrics().lock().unwrap().insert(key.clone(), parsed.clone());
+    if let Err(e) = persist_local_lyrics(&app) {
+        // Do not report a successful import that will vanish on restart.
+        local_lyrics().lock().unwrap().remove(&key);
+        return Err(e);
     }
-    persist_local_lyrics(&app)?;
     Ok(Some(parsed))
 }
 
