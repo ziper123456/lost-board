@@ -1596,7 +1596,7 @@ input[type="color"]:hover { border-color: var(--accent); }
   position: fixed;
   inset: 0;
   padding-top: var(--app-bar-h);
-  overflow: auto;
+  overflow: hidden;
   background: var(--board-bg, var(--bg));
   color: var(--text);
 }
