@@ -316,6 +316,7 @@
       let paletteTriedKey = "";
       let lastClockKey = "";
       let frameAvg = 16;
+      let drawAvg = 16;
       let lastFrame = 0;
       let lastRaf = 0;
       let lastDebugAt = 0;
@@ -951,9 +952,9 @@
         debugEl.textContent = [
           `view ${window.innerWidth}x${window.innerHeight} @${window.devicePixelRatio} host ${container.clientWidth}x${container.clientHeight} scroll ${container.scrollWidth}x${container.scrollHeight} lc ${Math.round(lcBox.width)}x${Math.round(lcBox.height)}@${Math.round(lcBox.left)},${Math.round(lcBox.top)} out ${window.outerWidth}x${window.outerHeight}`,
           `pos ${(clock.position(now) / 1000).toFixed(2)}s  line ${lineIndex + 1}/${lines}  ${cur && cur.text ? "text" : "—"}`,
-          `build ${buildCount}  apply ${applyCount}  fps ${frameAvg > 0 ? Math.round(1000 / frameAvg) : 0}  ${
-            root.classList.contains("lc-degraded") ? "DEGRADED" : "ok"
-          }`,
+          `build ${buildCount}  apply ${applyCount}  draw ${drawAvg > 0 ? Math.round(1000 / drawAvg) : 0} fps · raf ${
+            frameAvg > 0 ? Math.round(1000 / frameAvg) : 0
+          }  ${root.classList.contains("lc-degraded") ? "DEGRADED" : "ok"}`,
           `audio ${audio.low.toFixed(2)}/${audio.mid.toFixed(2)}/${audio.high.toFixed(2)}  mood ${mood.intensity.toFixed(
             2
           )}/${mood.dark.toFixed(2)} ${mood.src || "local"}`,
@@ -2848,7 +2849,9 @@
         const cap = s.fpsCap === 60 ? 60 : 30;
         const frameMs = 1000 / cap;
         if (now - lastFrame < frameMs) return;
+        const drawDelta = now - lastFrame;
         lastFrame = now;
+        if (drawDelta > 0 && drawDelta < 200) drawAvg = drawAvg * 0.94 + drawDelta * 0.06;
         if (s.autoReduce !== false && !root.classList.contains("lc-degraded") && frameAvg > 45) {
           root.classList.add("lc-degraded");
           root.classList.remove("lc-glow-on");
