@@ -102,7 +102,25 @@
     return FLAG_SVGS[String(lang || "").toLowerCase()] || "";
   }
 
-  const api = { activeIndex, focusWindow, focusOrder, positionMs, parsePlain, leavingCloneBox, trackKey, targetsFor, flagSvg };
+  // Detect the scripts we romanize locally: kana -> Japanese, Hangul -> Korean.
+  // Kanji-only lines fall back to the detected/manual language. Anything else
+  // (English, Vietnamese, ...) is left native.
+  function romanizableLang(text, fallback) {
+    const value = String(text || "");
+    const ja = (value.match(/[\u3040-\u30ff\u31f0-\u31ff]/g) || []).length;
+    const ko = (value.match(/[\uac00-\ud7af\u1100-\u11ff]/g) || []).length;
+    if (ko > 0 && ko >= ja) return "ko";
+    if (ja > 0) return "ja";
+    const f = String(fallback || "").toLowerCase();
+    if ((f === "ja" || f === "ko") && !/[A-Za-z]/.test(value)) {
+      // A detected/manual language is only trusted when the text is scriptless
+      // (kanji-only Japanese lines are rare but real).
+      return f;
+    }
+    return "";
+  }
+
+  const api = { activeIndex, focusWindow, focusOrder, positionMs, parsePlain, leavingCloneBox, trackKey, targetsFor, flagSvg, romanizableLang };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   global.LyricsUtil = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -75,4 +75,13 @@ assert.ok(L.flagSvg("de").includes("<svg"));
 assert.ok(L.flagSvg("ES").includes("<svg"));
 assert.equal(L.flagSvg("fr"), "");
 
+// Local romanization: kana/Hangul win, Latin stays native, and a ja/ko
+// fallback only applies to scriptless (kanji-only) text.
+assert.equal(L.romanizableLang("夜に駆ける", ""), "ja");
+assert.equal(L.romanizableLang("안녕하세요", ""), "ko");
+assert.equal(L.romanizableLang("Hello world", ""), "");
+assert.equal(L.romanizableLang("Việt Nam", ""), "");
+assert.equal(L.romanizableLang("日本語", "ja"), "ja");
+assert.equal(L.romanizableLang("東京 I love you", "ja"), "");
+
 console.log("lyrics: all assertions passed");

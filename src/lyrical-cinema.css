@@ -616,6 +616,8 @@
 }
 
 .lc-sync button:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.lc-sync .lc-rom { opacity: 0.62; letter-spacing: 0.04em; }
+.lc-sync .lc-rom.on { color: var(--lc-accent); opacity: 1; }
 .lc-offset { font-variant-numeric: tabular-nums; min-width: 52px; text-align: right; }
 
 .lc-status {

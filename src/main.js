@@ -599,6 +599,10 @@ async openFolder(path) {
     if (window.__TAURI__) return invoke("lyrics_detect", { text });
     return null;
   },
+  async lyricsRomanize(lines, lang) {
+    if (window.__TAURI__) return invoke("lyrics_romanize", { lines, lang });
+    return null;
+  },
   async lyricsTranslate(lines, source, targets, allowDeeplFallback) {
     if (window.__TAURI__)
       return invoke("lyrics_translate", {
@@ -2131,6 +2135,8 @@ function vocabConfig() {
 // ---------------------------------------------------------------------------
 // Translation results keyed by `${trackKey}|${source}|${targets}` (in-memory).
 const lyricsTranslationCache = new Map();
+// Local Japanese/Korean romanization keyed by `${trackKey}|${lang}` (in-memory).
+const lyricsRomanizationCache = new Map();
 
 async function renderLyricsBody(c, body) {
   const data = c.data || (c.data = {});
@@ -2177,6 +2183,13 @@ async function renderLyricsBody(c, body) {
   let translations = null; // { lang: [line, ...] } aligned to the current lines
   let translating = false;
   let transError = "";
+  // Local Japanese/Korean romanization of the current lines. `plainRom` is
+  // aligned to `plainLines`; synced lines carry their own `rom`.
+  let romanize = data.romanize !== false;
+  let plainRom = null;
+  let romanLang = "";
+  let romanVersion = 0;
+  let romanToken = 0;
 
   body.innerHTML = `
     <div class="lyr-wrap">
@@ -2186,6 +2199,7 @@ async function renderLyricsBody(c, body) {
           <button class="btn ghost lyr-nudge" data-d="-100" title="Lyrics 0.1s earlier">−</button>
           <span class="lyr-off" title="Per-track lyric offset">0.0s</span>
           <button class="btn ghost lyr-nudge" data-d="100" title="Lyrics 0.1s later">+</button>
+          <button class="btn ghost lyr-rom" title="Romanize Japanese/Korean lyrics" aria-pressed="true">RO</button>
           <button class="btn ghost lyr-retry" title="Retry translation with opencode" ${state.lyricsTranslate ? "" : "hidden"} disabled>Retry</button>
           <button class="btn ghost lyr-mode" title="Toggle full lyrics">Full</button>
         </span>
@@ -2197,6 +2211,7 @@ async function renderLyricsBody(c, body) {
   const trackEl = body.querySelector(".lyr-track");
   const modeBtn = body.querySelector(".lyr-mode");
   const retryBtn = body.querySelector(".lyr-retry");
+  const romBtn = body.querySelector(".lyr-rom");
   const offEl = body.querySelector(".lyr-off");
   const transEl = body.querySelector(".lyr-trans");
   const linesEl = body.querySelector(".lyr-lines");
@@ -2278,6 +2293,81 @@ async function renderLyricsBody(c, body) {
       ? `<div class="lyr-tr lyr-tr-b">${escapeHtml(line.alt)}</div>`
       : "";
 
+  const currentLines = () => (synced.length ? synced.map((l) => l.text) : plainLines);
+
+  // Native line when romanization is off or unavailable, romaji/romaja when on.
+  const lineText = (i, line) => {
+    if (romanize && line && line.rom) return line.rom;
+    return line ? line.text || "" : "";
+  };
+  const viewLineText = (i) => {
+    if (synced.length) return lineText(i, synced[i]);
+    if (romanize && plainRom && plainRom[i]) return plainRom[i];
+    return plainLines[i] || "";
+  };
+
+  const updateRomBtn = () => {
+    romBtn.hidden = !romanLang;
+    romBtn.classList.toggle("is-on", romanize);
+    romBtn.setAttribute("aria-pressed", romanize ? "true" : "false");
+    romBtn.title = romanize
+      ? "Romanization on — show native Japanese/Korean lyrics"
+      : "Romanization off — show romaji/romaja";
+  };
+
+  const resolveRomanLang = async (text) => {
+    const direct = LyricsUtil.romanizableLang(text, "");
+    if (direct) return direct;
+    // Scriptless kanji-only Japanese still benefits from romanization. Detection
+    // is local and cheap; unsupported results simply leave the text native.
+    try {
+      const det = await native.lyricsDetect(text);
+      const lang = det && String(det.lang || "").toLowerCase();
+      if (lang === "ja" || lang === "ko") return lang;
+    } catch {
+      /* detection optional */
+    }
+    return "";
+  };
+
+  const startRomanize = async (lines, key) => {
+    const my = ++romanToken;
+    const text = lines.join("\n");
+    let lang = romanLang || (await resolveRomanLang(text));
+    if (my !== romanToken || key !== trackKey || !body.isConnected) return;
+    romanLang = lang;
+    updateRomBtn();
+    if (!lang || !romanize) return;
+    const cacheKey = `${key}|${lang}`;
+    let arr = lyricsRomanizationCache.get(cacheKey);
+    // Same track, changed lyrics (e.g. a re-import): refetch on a count mismatch.
+    if (arr && arr.length !== lines.length) {
+      lyricsRomanizationCache.delete(cacheKey);
+      arr = null;
+    }
+    if (!arr) {
+      try {
+        arr = await native.lyricsRomanize(lines, lang);
+      } catch {
+        arr = null;
+      }
+      if (my !== romanToken || key !== trackKey || !body.isConnected) return;
+      if (Array.isArray(arr) && arr.length === lines.length) lyricsRomanizationCache.set(cacheKey, arr);
+      else arr = null;
+    }
+    if (!arr) return;
+    if (synced.length) {
+      synced.forEach((line, i) => {
+        if (line && arr[i] && arr[i].trim()) line.rom = arr[i];
+      });
+    } else {
+      plainRom = arr;
+    }
+    romanVersion++;
+    fullRenderKey = "";
+    renderLines();
+  };
+
   const focusClass = (i) => (i === currentIdx ? "cur" : i < currentIdx ? "prev" : "next");
 
   const updateFocusNode = (node, i) => {
@@ -2287,7 +2377,7 @@ async function renderLyricsBody(c, body) {
     node.classList.toggle("next", cls === "next");
     node.dataset.i = String(i);
     const line = synced[i];
-    const content = `${escapeHtml(line.text)}${altHtml(line)}${i === currentIdx ? trHtml(i, false) : ""}`;
+    const content = `${escapeHtml(lineText(i, line))}${altHtml(line)}${i === currentIdx ? trHtml(i, false) : ""}`;
     if (node.__content !== content) {
       node.innerHTML = content;
       node.__content = content;
@@ -2408,9 +2498,11 @@ async function renderLyricsBody(c, body) {
     if (effectiveFull) {
       focusNodes.clear();
       focusTrackKey = "";
-      const key = `${trackKey}|${synced.length}|${full ? "f" : "p"}|${translations ? "tr" : ""}`;
+      const key = `${trackKey}|${synced.length}|${full ? "f" : "p"}|${translations ? "tr" : ""}|${romanize ? "ro" : "na"}|${romanVersion}`;
       if (fullRenderKey !== key) {
-        const lines = synced.length ? synced.map((l) => l.text) : plainLines;
+        const lines = synced.length
+          ? synced.map((l, i) => lineText(i, l))
+          : plainLines.map((_, i) => viewLineText(i));
         linesEl.innerHTML = lines
           .map(
             (text, i) =>
@@ -2595,6 +2687,9 @@ async function renderLyricsBody(c, body) {
     currentIdx = -1;
     follow = true;
     translations = null;
+    plainRom = null;
+    romanLang = "";
+    romanToken++;
     clearTranslationError();
     showTransStatus("");
     status = "loading";
@@ -2616,6 +2711,7 @@ async function renderLyricsBody(c, body) {
       status = "ready";
       renderLines();
       updateCurrent();
+      void startRomanize(currentLines(), key);
       void startTranslation(track, key);
     } catch {
       if (my !== token || !body.isConnected) return;
@@ -2643,6 +2739,10 @@ async function renderLyricsBody(c, body) {
       currentTrack = null;
       trackOffset = 0;
       translations = null;
+      plainRom = null;
+      romanLang = "";
+      romanToken++;
+      updateRomBtn();
       clearTranslationError();
       showTransStatus("");
       updateOffsetLabel();
@@ -2667,6 +2767,19 @@ async function renderLyricsBody(c, body) {
     const key = LyricsUtil.trackKey(currentTrack);
     retryBtn.disabled = true;
     void startTranslation(currentTrack, key, { opencodeOnly: true, force: true });
+  });
+  romBtn.addEventListener("click", () => {
+    if (!romanLang) return;
+    romanize = !romanize;
+    data.romanize = romanize;
+    saveState();
+    updateRomBtn();
+    if (romanize && !(synced.some((l) => l && l.rom) || (plainRom && plainRom.length))) {
+      void startRomanize(currentLines(), trackKey);
+      return;
+    }
+    fullRenderKey = "";
+    renderLines();
   });
   body.querySelectorAll(".lyr-nudge").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -2695,6 +2808,7 @@ async function renderLyricsBody(c, body) {
   subscribePlayback(body, onTrack, { fast: true });
   const t = setInterval(updateCurrent, 400);
   addTimer(body, t);
+  updateRomBtn();
   setTrackLabel(null);
   emptyMsg("Waiting for Spotify…");
 }

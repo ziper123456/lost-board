@@ -14,6 +14,8 @@
   const APPS = (window.LostBoardApps = window.LostBoardApps || {});
   const Core = window.LyricsCinemaCore;
   const RTL = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
+  // Local Japanese/Korean romanization keyed by `${trackKey}|${lang}`.
+  const romanCache = new Map();
 
   const DEFAULTS = {
     layout: "auto",
@@ -45,6 +47,7 @@
     pauseMode: "clock",
     fpsCap: 30,
     typeface: "auto",
+    romanize: true,
     lowPower: false,
     autoReduce: true,
     reduceMotion: "auto",
@@ -167,6 +170,7 @@
             <button data-lc="earlier" title="Lyrics earlier">−100 ms</button>
             <button data-lc="later" title="Lyrics later">+100 ms</button>
             <button data-lc="reset" title="Reset this track offset">Reset</button>
+            <button data-lc="romanize" class="lc-rom" aria-pressed="true" title="Romanize Japanese/Korean lyrics">RO</button>
             <button data-lc="reload" title="Reload lyrics">Reload</button>
             <button data-lc="import" title="Import an .lrc for this track">Import LRC</button>
           </div>
@@ -194,6 +198,7 @@
       const idleClockEl = root.querySelector(".lc-idle-clock");
       const offsetEl = root.querySelector(".lc-offset");
       const autoEl = root.querySelector(".lc-auto");
+      const romBtn = root.querySelector(".lc-rom");
       const statusEl = root.querySelector(".lc-status");
       const degradedEl = root.querySelector(".lc-degraded");
 
@@ -201,6 +206,8 @@
       let track = null;
       let trackKey = "";
       let lyrics = null;
+      let nativeLyrics = null;
+      let romanLang = "";
       let lyricsToken = 0;
       let lineIndex = -2;
       let lineEl = null;
@@ -382,6 +389,18 @@
         }
         clock.offsetMs = totalOffset();
       }
+
+      function refreshRomUI() {
+        if (!romBtn) return;
+        romBtn.hidden = !romanLang;
+        romBtn.classList.toggle("on", s.romanize === true);
+        romBtn.setAttribute("aria-pressed", s.romanize === true ? "true" : "false");
+        romBtn.title = s.romanize
+          ? "Romanization on — show native Japanese/Korean lyrics"
+          : "Romanization off — show romaji/romaja";
+      }
+
+      refreshRomUI();
 
       const TAGW = {
         aggressive: [0.9, 0.7], angry: [0.85, 0.75], hardcore: [0.9, 0.6], metal: [0.85, 0.6],
@@ -2861,34 +2880,80 @@
         updateFrame(now);
       }
 
-      async function loadLyrics(tk) {
-        if (!tk || !tk.title) {
-          lyrics = null;
-          lyricsPending = false;
-          statusOverride = "";
-          clearStage();
+      async function resolveRomanLang(lines) {
+        const text = lines.map((L) => (L && L.text) || "").join("\n");
+        const direct = window.LyricsUtil
+          ? window.LyricsUtil.romanizableLang(text, "")
+          : "";
+        if (direct) return direct;
+        // Scriptless kanji-only Japanese: let local detection decide.
+        try {
+          const det = await ctx.native.lyricsDetect(text);
+          const lang = det && String(det.lang || "").toLowerCase();
+          if (lang === "ja" || lang === "ko") return lang;
+        } catch {
+          /* detection optional */
+        }
+        return "";
+      }
+
+      // Build the renderable `lyrics` from the fetched `nativeLyrics`, applying
+      // the current romanization setting. Timings are line-based and unchanged;
+      // native word timings are dropped when the text becomes romaji/romaja.
+      async function applyLyrics(tk, my) {
+        const base = nativeLyrics;
+        if (!base || !base.synced || !base.synced.length) {
+          lyrics = base ? { ...base } : null;
           return;
         }
-        const my = ++lyricsToken;
-        lyrics = null;
-        lyricsPending = true;
-        resetAutoSync();
-        clearStage();
-        try {
-          const res = await ctx.native.lyricsGet(tk.title, tk.artist, tk.album, tk.duration_ms || 0);
+        let lines = base.synced;
+        if (!romanLang) {
+          romanLang = await resolveRomanLang(lines);
           if (my !== lyricsToken || die()) return;
-          lyrics = res || null;
-          if (lyrics && lyrics.synced && CoreRef.prepLines) {
-            const merged = lyrics.synced.map((L) =>
-              L && L.alt ? { ...L, text: `${L.text} ${L.alt}`.trim(), words: null } : L
-            );
-            const synced = CoreRef.prepLines(merged, tk.duration_ms || 0);
-            const last = synced.length ? Number(synced[synced.length - 1].t_ms) || 0 : 0;
-            lyrics = { ...lyrics, synced, spanMs: last > 0 ? last + 4000 : 0 };
-          }
-        } catch {
-          if (my === lyricsToken) lyrics = null;
         }
+        refreshRomUI();
+        if (s.romanize && romanLang) {
+          const trackKeyNow = window.LyricsUtil
+            ? window.LyricsUtil.trackKey(tk)
+            : `${tk.title}|${tk.artist}|${tk.album}|${tk.duration_ms || 0}`;
+          const cacheKey = `${trackKeyNow}|${romanLang}`;
+          let rom = romanCache.get(cacheKey);
+          if (rom && rom.length !== lines.length) {
+            romanCache.delete(cacheKey);
+            rom = null;
+          }
+          if (!rom) {
+            try {
+              rom = await ctx.native.lyricsRomanize(
+                lines.map((L) => (L && L.text) || ""),
+                romanLang
+              );
+            } catch {
+              rom = null;
+            }
+            if (my !== lyricsToken || die()) return;
+            if (Array.isArray(rom) && rom.length === lines.length) romanCache.set(cacheKey, rom);
+            else rom = null;
+          }
+          if (rom) {
+            lines = lines.map((L, i) =>
+              L && rom[i] && rom[i].trim() ? { ...L, text: rom[i], words: null } : L
+            );
+          }
+        }
+        if (CoreRef.prepLines) {
+          const merged = lines.map((L) =>
+            L && L.alt ? { ...L, text: `${L.text} ${L.alt}`.trim(), words: null } : L
+          );
+          const synced = CoreRef.prepLines(merged, tk.duration_ms || 0);
+          const last = synced.length ? Number(synced[synced.length - 1].t_ms) || 0 : 0;
+          lyrics = { ...base, synced, spanMs: last > 0 ? last + 4000 : 0 };
+        } else {
+          lyrics = { ...base, synced: lines };
+        }
+      }
+
+      function finishLyrics(tk) {
         if (die()) return;
         lyricsPending = false;
         statusOverride = "";
@@ -2903,6 +2968,40 @@
           empty.hidden = true;
           lineIndex = -2;
         }
+      }
+
+      async function loadLyrics(tk) {
+        if (!tk || !tk.title) {
+          lyricsToken++;
+          lyrics = null;
+          nativeLyrics = null;
+          romanLang = "";
+          lyricsPending = false;
+          statusOverride = "";
+          refreshRomUI();
+          clearStage();
+          return;
+        }
+        const my = ++lyricsToken;
+        lyrics = null;
+        nativeLyrics = null;
+        romanLang = "";
+        lyricsPending = true;
+        resetAutoSync();
+        clearStage();
+        try {
+          const res = await ctx.native.lyricsGet(tk.title, tk.artist, tk.album, tk.duration_ms || 0);
+          if (my !== lyricsToken || die()) return;
+          nativeLyrics = res || null;
+          await applyLyrics(tk, my);
+        } catch {
+          if (my === lyricsToken) {
+            nativeLyrics = null;
+            lyrics = null;
+          }
+        }
+        if (my !== lyricsToken) return;
+        finishLyrics(tk);
       }
 
       async function ensureCover(t) {
@@ -3572,6 +3671,20 @@
             ctx.saveState();
             lineIndex = -2;
           }
+        } else if (action === "romanize") {
+          s.romanize = s.romanize !== true;
+          ctx.saveState();
+          refreshRomUI();
+          if (track && nativeLyrics) {
+            const my = ++lyricsToken;
+            lyricsPending = true;
+            clearStage();
+            void (async () => {
+              await applyLyrics(track, my);
+              if (my !== lyricsToken) return;
+              finishLyrics(track);
+            })();
+          }
         } else if (action === "reload") {
           void loadLyrics(track);
         } else if (action === "import") {
@@ -3585,9 +3698,14 @@
                   track.duration_ms || 0
                 );
                 if (res && res.synced && res.synced.length) {
-                  lyrics = res;
-                  empty.hidden = true;
-                  lineIndex = -2;
+                  nativeLyrics = res;
+                  romanLang = "";
+                  romanCache.clear();
+                  const my = ++lyricsToken;
+                  lyricsPending = true;
+                  await applyLyrics(track, my);
+                  if (my !== lyricsToken) return;
+                  finishLyrics(track);
                   ctx.saveState();
                 }
               } catch (e) {

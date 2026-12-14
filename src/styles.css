@@ -1480,6 +1480,9 @@ input[type="color"]:hover { border-color: var(--accent); }
 .lyr-retry[hidden] { display: none; }
 .lyr-retry:disabled { cursor: default; }
 .lyr-retry.is-ready { opacity: 1; color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+.lyr-rom { font-size: 0.66em; padding: 0 6px; line-height: 1.3; opacity: 0.55; }
+.lyr-rom[hidden] { display: none; }
+.lyr-rom.is-on { opacity: 1; color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
 .lyr-off { font-size: 0.62em; color: var(--muted); min-width: 2.6em; text-align: right; font-variant-numeric: tabular-nums; }
 
 /* Captions tile */

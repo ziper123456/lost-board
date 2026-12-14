@@ -16,6 +16,7 @@ use base64::Engine;
 mod captions;
 mod captions_translate;
 mod media;
+mod romanize;
 mod spectrum;
 use captions::{
     caption_clear, caption_devices, caption_download_model, caption_models, caption_open_folder,
@@ -4516,6 +4517,7 @@ pub fn run() {
             lyrics_import_local,
             lyrics_local_remove,
             lyrics_detect,
+            romanize::lyrics_romanize,
             lyrics_translate,
             lyrics_translations_clear,
             lyrics_translations_export,

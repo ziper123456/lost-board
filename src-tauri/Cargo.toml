@@ -37,6 +37,7 @@ url = "2"
 csv = "1"
 chrono = "0.4"
 whatlang = "0.16"
+yomikata = "0.2.2"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png"] }
 imageproc = "0.25"
 ab_glyph = "0.2"
