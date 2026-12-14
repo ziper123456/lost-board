@@ -1,6 +1,6 @@
 # PR #72 review follow-up fixes
 
-> Branch: `fix/pr-72-review-followups`
+> Branch: `fix/pr-72-review-followups` — [PR #73](https://github.com/ziper123456/lost-board/pull/73)
 > Base: `feat/lyrical-cinema` (PR #72), reviewed at `a18cced` / report committed at `5a188ee`.
 > Scope: every finding in [`PR-72-lyrical-cinema.md`](PR-72-lyrical-cinema.md).
 > Updated: 2026-12-14.
