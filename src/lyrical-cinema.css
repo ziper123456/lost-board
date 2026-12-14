@@ -6,6 +6,8 @@
   right: 0;
   top: var(--app-bar-h);
   bottom: 0;
+  width: 100vw;
+  height: 100vh;
   overflow: hidden;
   background: #050507;
   color: #f4f1ea;
