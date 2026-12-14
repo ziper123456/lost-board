@@ -5,11 +5,14 @@ on:
     branches:
       - main
       - feat/lyrical-cinema
-      - fix/pr-72-review-followups
   pull_request:
     branches:
       - main
       - feat/lyrical-cinema
+
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   node:
