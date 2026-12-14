@@ -39,10 +39,53 @@ pub struct MediaInfo {
     pub secondary: Option<String>,
 }
 
+/// Downscale player/iTunes artwork before it crosses the IPC boundary. Keeping
+/// the original multi-megabyte JPEG and letting the WebView decode it made the
+/// renderer/GPU image caches grow with every listened track, while the UI only
+/// ever paints a 54-128px cover and a 64px blurred background.
+fn small_art_data(bytes: &[u8]) -> Option<(String, Option<CoverPalette>)> {
+    let img = image::load_from_memory(bytes).ok()?;
+    let small = img.resize(256, 256, image::imageops::FilterType::Triangle);
+    let mut out = Vec::new();
+    small
+        .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Jpeg)
+        .ok()?;
+    let palette = crate::palette_from_image_bytes(&out).ok();
+    let uri = format!(
+        "data:image/jpeg;base64,{}",
+        base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &out)
+    );
+    Some((uri, palette))
+}
+
+#[cfg(test)]
+mod art_tests {
+    use super::*;
+
+    #[test]
+    fn artwork_is_downscaled_before_ipc() {
+        let img = image::RgbImage::from_pixel(800, 800, image::Rgb([190, 100, 55]));
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgb8(img)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let (uri, palette) = small_art_data(&png).expect("tiny jpeg data uri");
+        assert!(uri.starts_with("data:image/jpeg;base64,"));
+        assert!(uri.len() < 150_000, "art should stay small, got {} bytes", uri.len());
+        let raw = base64::Engine::decode(
+            &base64::engine::general_purpose::STANDARD,
+            uri.trim_start_matches("data:image/jpeg;base64,"),
+        )
+        .unwrap();
+        let decoded = image::load_from_memory(&raw).unwrap();
+        assert!(decoded.width() <= 256 && decoded.height() <= 256);
+        assert!(palette.is_some());
+    }
+}
+
 #[cfg(windows)]
 mod platform {
     use super::*;
-    use base64::Engine;
     use windows::Media::Control::{
         GlobalSystemMediaTransportControlsSession,
         GlobalSystemMediaTransportControlsSessionManager,
@@ -109,20 +152,6 @@ mod platform {
         ts.Duration / 10_000
     }
 
-    fn sniff_mime(bytes: &[u8]) -> &'static str {
-        if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
-            "image/png"
-        } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
-            "image/jpeg"
-        } else if bytes.starts_with(b"GIF8") {
-            "image/gif"
-        } else if bytes.len() > 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-            "image/webp"
-        } else {
-            "image/jpeg"
-        }
-    }
-
     fn read_thumbnail(
         props: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties,
         cache_key: &str,
@@ -170,12 +199,10 @@ mod platform {
         if reader.ReadBytes(&mut bytes).is_err() {
             return (None, None, None);
         }
-        let mime = sniff_mime(&bytes);
-        let uri = format!(
-            "data:{mime};base64,{}",
-            base64::engine::general_purpose::STANDARD.encode(&bytes)
-        );
-        let palette = crate::palette_from_image_bytes(&bytes).ok();
+        let Some((uri, palette)) = small_art_data(&bytes) else {
+            cache_art(cache_key, String::new(), None);
+            return (None, None, None);
+        };
         cache_art(cache_key, uri.clone(), palette.clone());
         (
             Some(uri),
@@ -504,20 +531,9 @@ fn cover_lookup_uncached(
     if bytes.len() > 8 * 1024 * 1024 {
         return Ok(None);
     }
-    let palette = crate::palette_from_image_bytes(&bytes).ok();
-    let ext = if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
-        "png"
-    } else if bytes.starts_with(b"GIF8") {
-        "gif"
-    } else if bytes.len() > 12 && &bytes[0..4] == b"RIFF" {
-        "webp"
-    } else {
-        "jpeg"
+    let Some((art, palette)) = small_art_data(&bytes) else {
+        return Ok(None);
     };
-    let art = format!(
-        "data:image/{ext};base64,{}",
-        base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &bytes)
-    );
     Ok(Some(CoverLookup {
         url,
         art,

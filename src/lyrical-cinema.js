@@ -951,6 +951,7 @@
         const lcBox = root.getBoundingClientRect();
         debugEl.textContent = [
           `view ${window.innerWidth}x${window.innerHeight} @${window.devicePixelRatio} host ${container.clientWidth}x${container.clientHeight} scroll ${container.scrollWidth}x${container.scrollHeight} lc ${Math.round(lcBox.width)}x${Math.round(lcBox.height)}@${Math.round(lcBox.left)},${Math.round(lcBox.top)} out ${window.outerWidth}x${window.outerHeight}`,
+          `mem ${performance.memory ? (performance.memory.usedJSHeapSize / 1048576).toFixed(1) : "?"}MB js · dom ${document.querySelectorAll("*").length} · lines ${document.querySelectorAll(".lc-line").length} · units ${document.querySelectorAll(".lc-unit").length} · imgs ${document.images.length} · canvas ${document.querySelectorAll("canvas").length}`,
           `pos ${(clock.position(now) / 1000).toFixed(2)}s  line ${lineIndex + 1}/${lines}  ${cur && cur.text ? "text" : "—"}`,
           `build ${buildCount}  apply ${applyCount}  draw ${drawAvg > 0 ? Math.round(1000 / drawAvg) : 0} fps · raf ${
             frameAvg > 0 ? Math.round(1000 / frameAvg) : 0
