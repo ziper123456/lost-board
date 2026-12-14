@@ -9,6 +9,9 @@
 | **Method** | `code-reviewer` skill (review checklist + spec-compliance pass against `docs/POLISH.md`, `docs/PARITY.md`, and the PR body) |
 | **Verdict** | **Request Changes** |
 
+> **Follow-up fixes:** branch `fix/pr-72-review-followups` — see
+> [`PR-72-fixes.md`](PR-72-fixes.md) for the finding-by-finding fix matrix and validation.
+
 ## Summary
 
 The PR delivers an ambitious, well-structured LyricalCinema app tab: a DOM-free composition
