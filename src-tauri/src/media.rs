@@ -7,6 +7,7 @@
 
 use serde::Serialize;
 use std::collections::HashMap;
+use std::io::Read;
 use std::sync::{Mutex as StdMutex, OnceLock};
 
 use crate::CoverPalette;
@@ -44,7 +45,7 @@ pub struct MediaInfo {
 /// renderer/GPU image caches grow with every listened track, while the UI only
 /// ever paints a 54-128px cover and a 64px blurred background.
 fn small_art_data(bytes: &[u8]) -> Option<(String, Option<CoverPalette>)> {
-    let img = image::load_from_memory(bytes).ok()?;
+    let img = crate::decode_cover_image(bytes).ok()?;
     let small = img.resize(256, 256, image::imageops::FilterType::Triangle);
     let mut out = Vec::new();
     small
@@ -86,22 +87,49 @@ mod art_tests {
 #[cfg(windows)]
 mod platform {
     use super::*;
+    use windows_future::AsyncStatus;
     use windows::Media::Control::{
         GlobalSystemMediaTransportControlsSession,
         GlobalSystemMediaTransportControlsSessionManager,
         GlobalSystemMediaTransportControlsSessionPlaybackStatus,
     };
     use windows::Storage::Streams::DataReader;
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+
+    /// Balances a successful `CoInitializeEx` on this (possibly pooled) thread.
+    struct ComInit(bool);
+
+    impl Drop for ComInit {
+        fn drop(&mut self) {
+            if self.0 {
+                unsafe {
+                    CoUninitialize();
+                }
+            }
+        }
+    }
 
     fn wait<T: windows::core::RuntimeType>(
         op: windows_future::IAsyncOperation<T>,
     ) -> windows::core::Result<T> {
-        // Call GetResults until the operation completes, with a hard timeout.
-        // Some SMTC thumbnail operations never signal through Status() on a
-        // pool thread, so polling the result itself is safer than hanging.
+        // Poll Status so permanent failures return immediately instead of
+        // masquerading as a 600 ms timeout.
         for _ in 0..120 {
-            if let Ok(value) = op.GetResults() {
-                return Ok(value);
+            match op.Status() {
+                Ok(AsyncStatus::Completed) => return op.GetResults(),
+                Ok(AsyncStatus::Canceled) => {
+                    return Err(windows::core::Error::from_hresult(
+                        windows::core::HRESULT(0x8000_4004u32 as i32),
+                    ))
+                }
+                Ok(AsyncStatus::Error) => {
+                    let hr = op
+                        .ErrorCode()
+                        .unwrap_or(windows::core::HRESULT(0x8000_4005u32 as i32));
+                    return Err(windows::core::Error::from_hresult(hr));
+                }
+                Ok(_) => {}
+                Err(e) => return Err(e),
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
@@ -115,14 +143,17 @@ mod platform {
     const MAX_ART_CACHE: usize = 8;
 
     /// WinRT calls need a COM apartment on the calling thread. Tauri executes
-    /// sync commands on a pool thread, so initialise MTA once per call; a
-    /// changed-mode result just means the thread was already initialised.
-    fn ensure_com() {
+    /// sync commands on a pool thread, so initialise MTA per call and balance
+    /// it with `CoUninitialize`; a changed-mode result means the pooled thread
+    /// is not usable for these calls.
+    fn ensure_com() -> Result<ComInit, String> {
         unsafe {
-            let _ = windows::Win32::System::Com::CoInitializeEx(
-                None,
-                windows::Win32::System::Com::COINIT_MULTITHREADED,
-            );
+            let hr = CoInitializeEx(None, COINIT_MULTITHREADED);
+            if hr.is_ok() {
+                Ok(ComInit(true))
+            } else {
+                Err(format!("COM apartment unavailable: {hr}"))
+            }
         }
     }
 
@@ -142,6 +173,13 @@ mod platform {
             cache.clear();
         }
         cache.insert(cache_key.to_string(), CachedArt { uri, palette });
+    }
+
+    /// Cache every no-artwork path so a player with a missing/zero/unreadable
+    /// thumbnail cannot trigger the full WinRT thumbnail pipeline every poll.
+    fn no_art(cache_key: &str) -> (Option<String>, Option<String>, Option<String>) {
+        cache_art(cache_key, String::new(), None);
+        (None, None, None)
     }
 
     fn hstring(value: windows::core::Result<windows::core::HSTRING>) -> String {
@@ -167,25 +205,24 @@ mod platform {
             );
         }
         let Ok(thumb) = props.Thumbnail() else {
-            return (None, None, None);
+            return no_art(cache_key);
         };
         let Ok(stream) = thumb
             .OpenReadAsync()
             .map_err(|_| ())
             .and_then(|op| wait(op).map_err(|_| ()))
         else {
-            cache_art(cache_key, String::new(), None);
-            return (None, None, None);
+            return no_art(cache_key);
         };
         let size = stream.Size().unwrap_or(0).min(MAX_ART_BYTES);
         if size == 0 {
-            return (None, None, None);
+            return no_art(cache_key);
         }
         let Ok(input) = stream.GetInputStreamAt(0) else {
-            return (None, None, None);
+            return no_art(cache_key);
         };
         let Ok(reader) = DataReader::CreateDataReader(&input) else {
-            return (None, None, None);
+            return no_art(cache_key);
         };
         if reader
             .LoadAsync(size as u32)
@@ -193,15 +230,14 @@ mod platform {
             .and_then(|op| wait(op).map_err(|_| ()))
             .is_err()
         {
-            return (None, None, None);
+            return no_art(cache_key);
         }
         let mut bytes = vec![0u8; size as usize];
         if reader.ReadBytes(&mut bytes).is_err() {
-            return (None, None, None);
+            return no_art(cache_key);
         }
         let Some((uri, palette)) = small_art_data(&bytes) else {
-            cache_art(cache_key, String::new(), None);
-            return (None, None, None);
+            return no_art(cache_key);
         };
         cache_art(cache_key, uri.clone(), palette.clone());
         (
@@ -215,7 +251,7 @@ mod platform {
         session_id: Option<String>,
         known_art_key: Option<String>,
     ) -> Result<MediaInfo, String> {
-        ensure_com();
+        let _com = ensure_com()?;
         let op = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
             .map_err(|e| format!("SMTC manager: {e}"))?;
         let manager = wait(op).map_err(|e| format!("SMTC manager: {e}"))?;
@@ -324,7 +360,7 @@ mod platform {
     }
 
     pub fn list_sessions() -> Result<Vec<MediaSession>, String> {
-        ensure_com();
+        let _com = ensure_com()?;
         let manager = wait(
             GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
                 .map_err(|e| format!("SMTC manager: {e}"))?,
@@ -442,7 +478,12 @@ fn cover_lookup_sync(
     if title.is_empty() {
         return Ok(None);
     }
-    let key = format!("{}|{}", title.to_lowercase(), artist.to_lowercase());
+    let key = format!(
+        "{}|{}|{}",
+        title.to_lowercase(),
+        artist.to_lowercase(),
+        duration_ms / 1000
+    );
     if let Some(hit) = cover_lookups().lock().unwrap().get(&key).cloned() {
         return Ok(hit);
     }
@@ -524,11 +565,15 @@ fn cover_lookup_uncached(
     if !resp.status().is_success() {
         return Err(format!("iTunes artwork: {}", resp.status()));
     }
-    if resp.content_length().unwrap_or(0) > 8 * 1024 * 1024 {
+    const MAX_ART_DOWNLOAD: usize = 8 * 1024 * 1024;
+    if resp.content_length().unwrap_or(0) as usize > MAX_ART_DOWNLOAD {
         return Ok(None);
     }
-    let bytes = resp.bytes().map_err(|e| e.to_string())?;
-    if bytes.len() > 8 * 1024 * 1024 {
+    let mut bytes = Vec::new();
+    resp.take((MAX_ART_DOWNLOAD + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() > MAX_ART_DOWNLOAD {
         return Ok(None);
     }
     let Some((art, palette)) = small_art_data(&bytes) else {
