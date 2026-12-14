@@ -60,11 +60,12 @@ Plain-browser UI prototyping (native calls unavailable): `npm run dev:frontend` 
 |---|---|
 | **[docs/STATUS.md](docs/STATUS.md)** | Canonical feature inventory, recent PRs, known gaps, Phase 3 backlog |
 | **[docs/PARITY.md](docs/PARITY.md)** | Wallpaper reimplementation tracker: weighted percentages per functionality |
+| **[docs/reviews/PR-72-lyrical-cinema.md](docs/reviews/PR-72-lyrical-cinema.md)** | Deep review of PR #72 (LyricalCinema): findings, evidence, test gaps, merge order |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Process/window model, data flows, persistence, security, extension points |
 | [docs/BACKEND.md](docs/BACKEND.md) | All 120 Tauri commands, state schema, caches, background services, build |
 | [docs/FRONTEND.md](docs/FRONTEND.md) | Boot sequence, state shape, 15 tile types, settings, theming, shortcuts, network |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Prereqs, run/build, tests, data locations, backup/restore, troubleshooting |
-| [docs/proposals/lyrics-cinema.md](docs/proposals/lyrics-cinema.md) | Proposal: kinetic “Cinema” lyrics mode (clean-room, not implemented) |
+| [docs/proposals/lyrics-cinema.md](docs/proposals/lyrics-cinema.md) | Proposal: kinetic “Cinema” lyrics mode (implemented in PR #72; see review above) |
 | [spec.md](spec.md) | Historical requirements (EARS/AC). Partly predates current code — see STATUS |
 | [PLAN.md](PLAN.md) | Historical roadmap through Phase 2; Phase 3 backlog |
 | [REVIEW.md](REVIEW.md) | Historical code-review log (through PR #58) |

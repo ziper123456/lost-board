@@ -4,9 +4,10 @@
 > **LyricalCinema** app tab.
 >
 > Reference: `C:\Program Files (x86)\Steam\steamapps\workshop\content\431960\3837239839`
-> (`index.html`, `project.json`). Code snapshot: `7932d69` on `feat/lyrical-cinema`.
+> (`index.html`, `project.json`). Code snapshot: `a18cced` on `feat/lyrical-cinema`.
 > Updated: 2026-12-14.
 >
+> Deep PR #72 review: [`docs/reviews/PR-72-lyrical-cinema.md`](reviews/PR-72-lyrical-cinema.md).
 > Fidelity plan and PR-review findings: [`docs/POLISH.md`](POLISH.md).
 > Transition-specific audit/plan: [`docs/TRANSITIONS-POLISH.md`](TRANSITIONS-POLISH.md).
 > A 100% row here means the feature and settings path exist, not that visual parity has
