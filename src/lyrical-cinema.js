@@ -945,8 +945,9 @@
         lastDebugAt = now;
         const lines = lyrics && lyrics.synced ? lyrics.synced.length : 0;
         const cur = lyrics && lyrics.synced && lineIndex >= 0 ? lyrics.synced[lineIndex] : null;
+        const lcBox = root.getBoundingClientRect();
         debugEl.textContent = [
-          `view ${window.innerWidth}x${window.innerHeight} @${window.devicePixelRatio} host ${container.clientWidth}x${container.clientHeight} scroll ${container.scrollWidth}x${container.scrollHeight}`,
+          `view ${window.innerWidth}x${window.innerHeight} @${window.devicePixelRatio} host ${container.clientWidth}x${container.clientHeight} scroll ${container.scrollWidth}x${container.scrollHeight} lc ${Math.round(lcBox.width)}x${Math.round(lcBox.height)}@${Math.round(lcBox.left)},${Math.round(lcBox.top)} out ${window.outerWidth}x${window.outerHeight}`,
           `pos ${(clock.position(now) / 1000).toFixed(2)}s  line ${lineIndex + 1}/${lines}  ${cur && cur.text ? "text" : "—"}`,
           `build ${buildCount}  apply ${applyCount}  fps ${frameAvg > 0 ? Math.round(1000 / frameAvg) : 0}  ${
             root.classList.contains("lc-degraded") ? "DEGRADED" : "ok"
