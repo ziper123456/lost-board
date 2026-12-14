@@ -54,7 +54,7 @@
     debug: false,
     offsetMs: 0,
     sessionId: "",
-    autosync: false,
+    autosync: true,
   };
 
   function settings(ctx) {
