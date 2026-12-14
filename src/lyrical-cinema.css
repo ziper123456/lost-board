@@ -141,6 +141,36 @@
 
 .lc-app.lc-degraded .lc-blobs { display: none; }
 
+/* Degraded/low-power/reduced: stop the perpetual full-screen camera and break
+   animations and drop the per-word glow. These keep compositing the whole stage
+   at the monitor refresh rate, which is what heats up laptop GPUs. */
+.lc-app.lc-degraded .lc-camera,
+.lc-app.lc-degraded .lc-stage,
+.lc-app.lc-degraded .lc-break span,
+.lc-app.lc-degraded .lc-empty-disc,
+.lc-app.lc-lowpower .lc-stage,
+.lc-app.lc-lowpower .lc-break span,
+.lc-app.lc-lowpower .lc-empty-disc,
+.lc-app.lc-reduced .lc-break span,
+.lc-app.lc-reduced .lc-empty-disc {
+  animation: none;
+}
+.lc-app.lc-degraded .lc-w.is-hot,
+.lc-app.lc-lowpower .lc-w.is-hot,
+.lc-app.lc-reduced .lc-w.is-hot {
+  text-shadow: none;
+}
+.lc-app.lc-degraded .lc-w,
+.lc-app.lc-lowpower .lc-w,
+.lc-app.lc-reduced .lc-w {
+  transition: opacity 0.15s ease;
+}
+/* `.lc-drift` below is more specific-by-order; these beat the later rule. */
+.lc-app.lc-degraded.lc-drift .lc-stage,
+.lc-app.lc-lowpower.lc-drift .lc-stage {
+  animation: none;
+}
+
 .lc-stage {
   position: absolute;
   inset: 0;
@@ -161,8 +191,11 @@
   to { rotate: 0.6deg; scale: 1.012; }
 }
 
-.lc-app.lc-lowpower .lc-camera,
-.lc-app.lc-reduced .lc-camera { animation: none; }
+.lc-app.lc-reduced .lc-camera,
+.lc-app.lc-lowpower .lc-camera { animation: none; }
+
+.lc-app.lc-reduced .lc-bg,
+.lc-app.lc-lowpower .lc-bg { animation: none; }
 
 .lc-app.lc-reduced .lc-stage { transition: none; }
 

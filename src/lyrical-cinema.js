@@ -1138,7 +1138,12 @@
       }
 
       function camOn() {
-        return s.camera !== "off" && !s.lowPower && !reduced;
+        return (
+          s.camera !== "off" &&
+          !s.lowPower &&
+          !reduced &&
+          !root.classList.contains("lc-degraded")
+        );
       }
 
       function camModeNow(line) {
