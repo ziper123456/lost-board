@@ -9393,6 +9393,19 @@ function renderCinemaSettings() {
         <option value="stream" ${s.camera === "stream" ? "selected" : ""}>Stream</option>
         <option value="vertical" ${s.camera === "vertical" ? "selected" : ""}>Vertical feed</option>
       </select>
+    </label>
+    <label>Typeface
+      <select id="lc-typeface">
+        <option value="auto" ${s.typeface === "auto" ? "selected" : ""}>Auto (layout mix)</option>
+        <option value="be-vietnam" ${s.typeface === "be-vietnam" ? "selected" : ""}>Be Vietnam Pro — sans</option>
+        <option value="playfair" ${s.typeface === "playfair" ? "selected" : ""}>Playfair Display — serif</option>
+        <option value="oswald" ${s.typeface === "oswald" ? "selected" : ""}>Oswald — condensed</option>
+        <option value="anton" ${s.typeface === "anton" ? "selected" : ""}>Anton — display</option>
+        <option value="roboto-mono" ${s.typeface === "roboto-mono" ? "selected" : ""}>Roboto Mono — mono</option>
+        <option value="system-serif" ${s.typeface === "system-serif" ? "selected" : ""}>Times New Roman — system serif</option>
+        <option value="system-sans" ${s.typeface === "system-sans" ? "selected" : ""}>Segoe UI — system sans</option>
+        <option value="system-mono" ${s.typeface === "system-mono" ? "selected" : ""}>Consolas — system mono</option>
+      </select>
     </label>`;
   panel.appendChild(style);
 
@@ -9514,6 +9527,7 @@ function renderCinemaSettings() {
   bind("#lc-layout", "layout");
   bind("#lc-transition", "transition");
   bind("#lc-camera", "camera");
+  bind("#lc-typeface", "typeface");
   bind("#lc-background", "background");
   bind("#lc-bgcolor", "bgColor");
   bind("#lc-invert", "invert", "checked");

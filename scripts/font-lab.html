@@ -6,6 +6,7 @@
   <title>LyricalCinema font coverage lab</title>
   <!-- Same stylesheet the Cinema app loads, so these are the real stacks. -->
   <link rel="stylesheet" href="../src/lyrical-cinema.css" />
+  <link rel="stylesheet" href="../src/cinema-fonts.css" />
   <style>
     :root { --lab-size: 56px; --lab-bg: #17181c; --lab-card: #1f2026; --lab-line: #34353d; --lab-text: #f0ede8; --lab-muted: #9a978f; --lab-accent: #e0a080; }
     * { box-sizing: border-box; }
@@ -75,6 +76,25 @@
     <div class="lab-ref">
       <div class="lab-cell"><h3>Times New Roman (serif)</h3><p class="lab-line lab-ref-serif">Chia tay cũng đâu phải là lần đầu mà sao không quên?<br />Ầ Ấ Ẩ Ẫ Ậ Ầ Ế Ễ Ệ Ỗ Ợ Ự</p></div>
       <div class="lab-cell"><h3>Segoe UI (sans)</h3><p class="lab-line lab-ref-sans">Chia tay cũng đâu phải là lần đầu mà sao không quên?<br />Ầ Ấ Ẩ Ẫ Ậ Ầ Ế Ễ Ệ Ỗ Ợ Ự</p></div>
+    </div>
+  </section>
+
+  <section class="lab-block">
+    <h2>Selectable typefaces <span style="font-weight:400;color:var(--lab-muted)">— Settings → Cinema → Typeface</span></h2>
+    <p class="lab-warn" style="margin:0 0 14px">
+      The bundled families below all contain the Latin, Latin-ext and Vietnamese subsets. Serve the repo root
+      (<code>npx serve . --listen 1431</code> → <code>/scripts/font-lab.html</code>) so the font files are allowed;
+      some browsers block local font files on <code>file://</code>.
+    </p>
+    <div class="lab-grid">
+      <div class="lab-cell"><h3>Auto (layout mix)</h3><p class="lab-line small lc-f-serif">Chia tay cũng đâu phải là lần đầu mà sao không quên?</p><p class="lab-line small lc-f-cond">¿QUÉ TAL? GRÜSSE · KÄSE · PINGÜINO · CAFÉ</p></div>
+      <div class="lab-cell" data-cinema-face="be-vietnam"><h3>Be Vietnam Pro — sans</h3><p class="lab-line small lc-f-serif">Chia tay cũng đâu phải là lần đầu mà sao không quên?</p><p class="lab-line small lc-f-cond">¿QUÉ TAL? GRÜSSE · KÄSE · PINGÜINO · CAFÉ</p></div>
+      <div class="lab-cell" data-cinema-face="playfair"><h3>Playfair Display — serif</h3><p class="lab-line small lc-f-serif">Chia tay cũng đâu phải là lần đầu mà sao không quên?</p><p class="lab-line small lc-f-cond">¿QUÉ TAL? GRÜSSE · KÄSE · PINGÜINO · CAFÉ</p></div>
+      <div class="lab-cell" data-cinema-face="oswald"><h3>Oswald — condensed</h3><p class="lab-line small lc-f-serif">Chia tay cũng đâu phải là lần đầu mà sao không quên?</p><p class="lab-line small lc-f-cond">¿QUÉ TAL? GRÜSSE · KÄSE · PINGÜINO · CAFÉ</p></div>
+      <div class="lab-cell" data-cinema-face="anton"><h3>Anton — display</h3><p class="lab-line small lc-f-serif">Chia tay cũng đâu phải là lần đầu mà sao không quên?</p><p class="lab-line small lc-f-cond">¿QUÉ TAL? GRÜSSE · KÄSE · PINGÜINO · CAFÉ</p></div>
+      <div class="lab-cell" data-cinema-face="roboto-mono"><h3>Roboto Mono</h3><p class="lab-line small lc-f-serif">Chia tay cũng đâu phải là lần đầu mà sao không quên?</p><p class="lab-line small lc-f-cond">¿QUÉ TAL? GRÜSSE · KÄSE · PINGÜINO · CAFÉ</p></div>
+      <div class="lab-cell" data-cinema-face="system-serif"><h3>Times New Roman — system</h3><p class="lab-line small lc-f-serif">Chia tay cũng đâu phải là lần đầu mà sao không quên?</p><p class="lab-line small lc-f-cond">¿QUÉ TAL? GRÜSSE · KÄSE · PINGÜINO · CAFÉ</p></div>
+      <div class="lab-cell" data-cinema-face="system-sans"><h3>Segoe UI — system</h3><p class="lab-line small lc-f-serif">Chia tay cũng đâu phải là lần đầu mà sao không quên?</p><p class="lab-line small lc-f-cond">¿QUÉ TAL? GRÜSSE · KÄSE · PINGÜINO · CAFÉ</p></div>
     </div>
   </section>
 

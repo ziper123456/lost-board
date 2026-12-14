@@ -44,6 +44,7 @@
     clock24: true,
     pauseMode: "clock",
     fpsCap: 30,
+    typeface: "auto",
     lowPower: false,
     autoReduce: true,
     reduceMotion: "auto",
@@ -139,7 +140,7 @@
       const reduced = reduceMotion(s);
 
       container.innerHTML = `
-        <div class="lc-app${reduced ? " lc-reduced" : ""}${s.lowPower ? " lc-lowpower" : ""}">
+        <div class="lc-app${reduced ? " lc-reduced" : ""}${s.lowPower ? " lc-lowpower" : ""}" data-cinema-face="${s.typeface || "auto"}">
           <div class="lc-bg" aria-hidden="true"></div>
           <div class="lc-blobs" aria-hidden="true"></div>
           <div class="lc-scrim" aria-hidden="true"></div>
