@@ -694,9 +694,18 @@
             safe = hsl.s < 0.22 && !fromArt ? s.accent : window.Colors.clampLightness(raw, 0.58, 0.82);
           }
         }
+        const second = (track && track.secondary) || safe;
+        const dim = String(numSetting(s.dim, 55) / 100);
+        if (
+          root.style.getPropertyValue("--lc-accent") === safe &&
+          root.style.getPropertyValue("--lc-accent-2") === second &&
+          root.style.getPropertyValue("--lc-dim") === dim
+        ) {
+          return;
+        }
         root.style.setProperty("--lc-accent", safe);
-        root.style.setProperty("--lc-accent-2", (track && track.secondary) || safe);
-        root.style.setProperty("--lc-dim", String(numSetting(s.dim, 55) / 100));
+        root.style.setProperty("--lc-accent-2", second);
+        root.style.setProperty("--lc-dim", dim);
         if (s.background === "anim") renderBlobs("anim");
       }
 
