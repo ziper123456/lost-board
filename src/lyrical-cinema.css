@@ -272,7 +272,7 @@
 
 .lc-f-cond { font-family: "Bahnschrift", "Microsoft YaHei UI", "Yu Gothic UI", "Malgun Gothic", sans-serif; font-weight: 700; font-stretch: condensed; font-variation-settings: "wdth" 75, "wght" 700; text-transform: uppercase; letter-spacing: -0.01em; }
 .lc-f-black { font-family: "Segoe UI Black", "Segoe UI", "Microsoft YaHei", "Yu Gothic", "Malgun Gothic", sans-serif; font-weight: 900; letter-spacing: -0.04em; }
-.lc-f-impact { font-family: Impact, Haettenschweiler, "Microsoft YaHei", "Yu Gothic", "Malgun Gothic", sans-serif; text-transform: uppercase; }
+.lc-f-impact { font-family: "Anton", Impact, Haettenschweiler, "Microsoft YaHei", "Yu Gothic", "Malgun Gothic", sans-serif; text-transform: uppercase; }
 .lc-f-serif { font-family: "Times New Roman", Georgia, "SimSun", "Yu Mincho", "Batang", serif; font-style: italic; font-weight: 400; letter-spacing: -0.02em; }
 .lc-f-mono { font-family: Consolas, "Cascadia Mono", "MS Gothic", "SimHei", monospace; text-transform: uppercase; letter-spacing: 0.35em; font-weight: 400; }
 
