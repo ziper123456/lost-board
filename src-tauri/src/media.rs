@@ -447,7 +447,8 @@ fn cover_lookup_uncached(
         .send()
         .map_err(|e| e.to_string())?;
     if !resp.status().is_success() {
-        return Ok(None);
+        // Do not negative-cache transient API errors.
+        return Err(format!("iTunes search: {}", resp.status()));
     }
     let json: serde_json::Value = resp.json().map_err(|e| e.to_string())?;
     let results = json.get("results").and_then(|v| v.as_array()).cloned().unwrap_or_default();
@@ -493,7 +494,10 @@ fn cover_lookup_uncached(
         .get(&url)
         .send()
         .map_err(|e| e.to_string())?;
-    if !resp.status().is_success() || resp.content_length().unwrap_or(0) > 8 * 1024 * 1024 {
+    if !resp.status().is_success() {
+        return Err(format!("iTunes artwork: {}", resp.status()));
+    }
+    if resp.content_length().unwrap_or(0) > 8 * 1024 * 1024 {
         return Ok(None);
     }
     let bytes = resp.bytes().map_err(|e| e.to_string())?;
