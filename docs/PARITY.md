@@ -4,8 +4,8 @@
 > **LyricalCinema** app tab.
 >
 > Reference: `C:\Program Files (x86)\Steam\steamapps\workshop\content\431960\3837239839`
-> (`index.html`, `project.json`). Code snapshot: `4655a35` on `feat/lyrical-cinema`.
-> Updated: 2026-12-13.
+> (`index.html`, `project.json`). Code snapshot: `7932d69` on `feat/lyrical-cinema`.
+> Updated: 2026-12-14.
 >
 > Fidelity plan and PR-review findings: [`docs/POLISH.md`](POLISH.md).
 > Transition-specific audit/plan: [`docs/TRANSITIONS-POLISH.md`](TRANSITIONS-POLISH.md).
@@ -431,6 +431,8 @@ None. Camera, lifecycle, transitions, layouts, audio reactions, autosync and moo
 | b10e6ef | Restore the wallpaper's song-info row: transparent layout, 54px cover, 15/13px text, 180px scaleX progress, no time labels or card |
 | 0df3f94 | Port full-stage invert (`invert(1) hue-rotate(180deg)`, light base, covers unfiltered) and original 24×24 brightest-saturated accent extraction; autosync defaults on |
 | 4655a35 | Lyric provenance status (provider + word/line-synced), transient `NEXT SONG…`, remove Hide/hidden-song state, restore the intentional diag outline echoes |
+| c29b18c | Bundled OFL typefaces, local Japanese/Korean romanization, artwork IPC bounds/polling, FPS/memory HUD, app-layer pinning, reduced-motion effect shutdown |
+| 7932d69 | Autosync default back on |
 
 ## Verification
 
