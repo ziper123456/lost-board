@@ -19,6 +19,9 @@
         lo = mid + 1;
       } else hi = mid - 1;
     }
+    // Timestamped blank lines are designed instrumental breaks for Cinema; the
+    // shared lyric tiles keep the last real line visible instead of blanking.
+    while (ans >= 0 && typeof lines[ans].text === "string" && !lines[ans].text.trim()) ans -= 1;
     return ans;
   }
 

@@ -32,6 +32,9 @@ pub struct MediaInfo {
     pub playing: bool,
     /// data: URI for the session thumbnail, when the player provides one.
     pub art: Option<String>,
+    /// Cache key for `art`; echoed back so polls can skip re-sending it.
+    #[serde(default)]
+    pub art_key: String,
     pub accent: Option<String>,
     pub secondary: Option<String>,
 }
@@ -65,6 +68,8 @@ mod platform {
     }
 
     const MAX_ART_BYTES: u64 = 4 * 1024 * 1024;
+    /// Artwork data URIs are megabytes each; keep the in-process cache bounded.
+    const MAX_ART_CACHE: usize = 8;
 
     /// WinRT calls need a COM apartment on the calling thread. Tauri executes
     /// sync commands on a pool thread, so initialise MTA once per call; a
@@ -86,6 +91,14 @@ mod platform {
     fn art_cache() -> &'static StdMutex<HashMap<String, CachedArt>> {
         static CACHE: OnceLock<StdMutex<HashMap<String, CachedArt>>> = OnceLock::new();
         CACHE.get_or_init(|| StdMutex::new(HashMap::new()))
+    }
+
+    fn cache_art(cache_key: &str, uri: String, palette: Option<CoverPalette>) {
+        let mut cache = art_cache().lock().unwrap();
+        if cache.len() >= MAX_ART_CACHE {
+            cache.clear();
+        }
+        cache.insert(cache_key.to_string(), CachedArt { uri, palette });
     }
 
     fn hstring(value: windows::core::Result<windows::core::HSTRING>) -> String {
@@ -132,13 +145,7 @@ mod platform {
             .map_err(|_| ())
             .and_then(|op| wait(op).map_err(|_| ()))
         else {
-            art_cache().lock().unwrap().insert(
-                cache_key.to_string(),
-                CachedArt {
-                    uri: String::new(),
-                    palette: None,
-                },
-            );
+            cache_art(cache_key, String::new(), None);
             return (None, None, None);
         };
         let size = stream.Size().unwrap_or(0).min(MAX_ART_BYTES);
@@ -169,13 +176,7 @@ mod platform {
             base64::engine::general_purpose::STANDARD.encode(&bytes)
         );
         let palette = crate::palette_from_image_bytes(&bytes).ok();
-        art_cache().lock().unwrap().insert(
-            cache_key.to_string(),
-            CachedArt {
-                uri: uri.clone(),
-                palette: palette.clone(),
-            },
-        );
+        cache_art(cache_key, uri.clone(), palette.clone());
         (
             Some(uri),
             palette.as_ref().map(|p| p.accent.clone()),
@@ -183,7 +184,10 @@ mod platform {
         )
     }
 
-    pub fn now_playing(session_id: Option<String>) -> Result<MediaInfo, String> {
+    pub fn now_playing(
+        session_id: Option<String>,
+        known_art_key: Option<String>,
+    ) -> Result<MediaInfo, String> {
         ensure_com();
         let op = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
             .map_err(|e| format!("SMTC manager: {e}"))?;
@@ -262,7 +266,19 @@ mod platform {
             .unwrap_or((0, 0));
 
         let cache_key = format!("{app_id}|{title}|{artist}|{album}");
-        let (art, accent, secondary) = read_thumbnail(&props, &cache_key);
+        // The webview keeps the last artwork; only send it when the key changes
+        // (track change or first poll after a remount), never twice a second.
+        let already_sent = known_art_key.as_deref() == Some(cache_key.as_str());
+        let (art, accent, secondary) = if already_sent {
+            (None, None, None)
+        } else {
+            read_thumbnail(&props, &cache_key)
+        };
+        let art_key = if art.is_some() || already_sent {
+            cache_key
+        } else {
+            String::new()
+        };
 
         Ok(MediaInfo {
             session_id: app_id.clone(),
@@ -274,6 +290,7 @@ mod platform {
             position_ms,
             playing,
             art,
+            art_key,
             accent,
             secondary,
         })
@@ -321,7 +338,10 @@ mod platform {
 mod platform {
     use super::*;
 
-    pub fn now_playing(_session_id: Option<String>) -> Result<MediaInfo, String> {
+    pub fn now_playing(
+        _session_id: Option<String>,
+        _known_art_key: Option<String>,
+    ) -> Result<MediaInfo, String> {
         Ok(MediaInfo::default())
     }
 
@@ -331,8 +351,11 @@ mod platform {
 }
 
 #[tauri::command]
-pub async fn media_now_playing(session_id: Option<String>) -> Result<MediaInfo, String> {
-    tauri::async_runtime::spawn_blocking(move || platform::now_playing(session_id))
+pub async fn media_now_playing(
+    session_id: Option<String>,
+    known_art_key: Option<String>,
+) -> Result<MediaInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || platform::now_playing(session_id, known_art_key))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -352,9 +375,12 @@ pub struct CoverLookup {
     pub secondary: String,
 }
 
-static COVER_LOOKUPS: OnceLock<StdMutex<HashMap<String, CoverLookup>>> = OnceLock::new();
+/// Covers are full-size data URIs; keep a few and remember misses so a player
+/// without artwork cannot trigger an iTunes request on every poll.
+const MAX_COVER_CACHE: usize = 4;
+static COVER_LOOKUPS: OnceLock<StdMutex<HashMap<String, Option<CoverLookup>>>> = OnceLock::new();
 
-fn cover_lookups() -> &'static StdMutex<HashMap<String, CoverLookup>> {
+fn cover_lookups() -> &'static StdMutex<HashMap<String, Option<CoverLookup>>> {
     COVER_LOOKUPS.get_or_init(|| StdMutex::new(HashMap::new()))
 }
 
@@ -367,7 +393,7 @@ fn norm_text(s: &str) -> String {
 }
 
 /// Fallback artwork for players that do not expose an SMTC thumbnail. Uses the
-/// public iTunes Search API (no key) and caches by title/artist for the process.
+/// public iTunes Search API (no key) and caches both hits and misses.
 #[tauri::command]
 pub async fn media_cover_lookup(
     title: String,
@@ -391,8 +417,24 @@ fn cover_lookup_sync(
     }
     let key = format!("{}|{}", title.to_lowercase(), artist.to_lowercase());
     if let Some(hit) = cover_lookups().lock().unwrap().get(&key).cloned() {
-        return Ok(Some(hit));
+        return Ok(hit);
     }
+    let out = cover_lookup_uncached(&title, &artist, duration_ms)?;
+    {
+        let mut cache = cover_lookups().lock().unwrap();
+        if cache.len() >= MAX_COVER_CACHE {
+            cache.clear();
+        }
+        cache.insert(key, out.clone());
+    }
+    Ok(out)
+}
+
+fn cover_lookup_uncached(
+    title: &str,
+    artist: &str,
+    duration_ms: u64,
+) -> Result<Option<CoverLookup>, String> {
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
         .user_agent("lost-board/0.1")
@@ -409,8 +451,8 @@ fn cover_lookup_sync(
     }
     let json: serde_json::Value = resp.json().map_err(|e| e.to_string())?;
     let results = json.get("results").and_then(|v| v.as_array()).cloned().unwrap_or_default();
-    let nt = norm_text(&title);
-    let na = norm_text(&artist);
+    let nt = norm_text(title);
+    let na = norm_text(artist);
     let mut best: Option<(i64, String, String)> = None;
     for r in results {
         let track = r.get("trackName").and_then(|v| v.as_str()).unwrap_or("");
@@ -447,12 +489,14 @@ fn cover_lookup_sync(
     if score < 3 {
         return Ok(None);
     }
-    let bytes = client
+    let resp = client
         .get(&url)
         .send()
-        .map_err(|e| e.to_string())?
-        .bytes()
         .map_err(|e| e.to_string())?;
+    if !resp.status().is_success() || resp.content_length().unwrap_or(0) > 8 * 1024 * 1024 {
+        return Ok(None);
+    }
+    let bytes = resp.bytes().map_err(|e| e.to_string())?;
     if bytes.len() > 8 * 1024 * 1024 {
         return Ok(None);
     }
@@ -470,12 +514,10 @@ fn cover_lookup_sync(
         "data:image/{ext};base64,{}",
         base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &bytes)
     );
-    let out = CoverLookup {
+    Ok(Some(CoverLookup {
         url,
         art,
         accent: palette.as_ref().map(|p| p.accent.clone()).unwrap_or_default(),
         secondary: palette.as_ref().map(|p| p.secondary.clone()).unwrap_or_default(),
-    };
-    cover_lookups().lock().unwrap().insert(key, out.clone());
-    Ok(Some(out))
+    }))
 }

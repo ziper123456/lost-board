@@ -49,7 +49,7 @@
     debug: false,
     offsetMs: 0,
     sessionId: "",
-    autosync: true,
+    autosync: false,
   };
 
   function settings(ctx) {
@@ -87,11 +87,16 @@
     return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: !clock24 });
   }
 
-  function normalizeMedia(info, fallback) {
+  function normalizeMedia(info, fallback, previous) {
     const same =
       fallback &&
       fallback.title === info.title &&
       fallback.artist === info.artist;
+    const samePrevious =
+      previous &&
+      previous.title === info.title &&
+      previous.artist === info.artist &&
+      previous.album === info.album;
     return {
       title: info.title || "",
       artist: info.artist || "",
@@ -99,9 +104,10 @@
       duration_ms: Number(info.duration_ms) || 0,
       position_ms: Number(info.position_ms) || 0,
       playing: !!info.playing,
-      art: info.art || (same ? fallback.art || "" : ""),
-      accent: info.accent || "",
-      secondary: info.secondary || "",
+      art: info.art || (samePrevious ? previous.art || "" : "") || (same ? fallback.art || "" : ""),
+      art_key: info.art_key || (samePrevious ? previous.art_key || "" : ""),
+      accent: info.accent || (samePrevious ? previous.accent || "" : ""),
+      secondary: info.secondary || (samePrevious ? previous.secondary || "" : ""),
       source: info.app_id || "",
     };
   }
@@ -118,12 +124,14 @@
       art: track.album_art || track.art || "",
       accent: "",
       secondary: "",
+      art_key: "",
       source: "Spotify",
     };
   }
 
   APPS.lyricalCinema = {
     label: "LyricalCinema",
+    defaults: DEFAULTS,
     mount(container, ctx) {
       const s = settings(ctx);
       const CoreRef = Core || window.LyricsCinemaCore;
@@ -972,7 +980,7 @@
                 }
               }
             }
-            if (s.reactivity > 0 && now - lastSpectrumAt > 3500) {
+            if (audioWanted() && now - lastSpectrumAt > 3500) {
               healthHeals++;
               lastSpectrumAt = now;
               void ctx.native.cinemaAudioStart?.().catch(() => {});
@@ -2901,6 +2909,8 @@
           /* artwork is optional */
         } finally {
           if (coverPendingKey === key) coverPendingKey = "";
+          // Remember misses too: retrying every 500 ms would hammer iTunes.
+          coverTriedKey = key;
         }
       }
 
@@ -2921,15 +2931,18 @@
           /* palette is optional */
         } finally {
           if (palettePendingKey === key) palettePendingKey = "";
+          // A failed cover download must not retry on every poll.
+          paletteTriedKey = key;
         }
       }
 
       function applyTrack(next, at) {
         if (die() || !next || !next.title) return;
         applyCount++;
-        const key = window.LyricsUtil
-          ? window.LyricsUtil.trackKey(next)
-          : `${next.title}|${next.artist}|${next.album}|${next.duration_ms}`;
+        // Identity deliberately excludes duration: SMTC players often report
+        // EndTime=0 on the first poll and the real value a moment later, which
+        // would otherwise look like a new track and reset the stage mid-line.
+        const key = `${next.title || ""}|${next.artist || ""}|${next.album || ""}`;
         if (!track || track.playing !== next.playing) {
           idleSince = performance.now();
           if (track) resetAutoSync();
@@ -3455,8 +3468,12 @@
         runAudioEvents(now);
       }
 
+      function audioWanted() {
+        return (Number(s.reactivity) || 0) > 0 || !!s.autosync;
+      }
+
       function startAudio() {
-        if (!window.__TAURI__ || !window.__TAURI__.event) return;
+        if (!window.__TAURI__ || !window.__TAURI__.event || !audioWanted()) return;
         void ctx.native.cinemaAudioStart().catch(() => {});
         window.__TAURI__.event
           .listen("cinema-spectrum", (e) => onSpectrum(e.payload))
@@ -3469,27 +3486,46 @@
 
       let mediaTimer = 0;
       let mediaSeq = 0;
+      let mediaBusy = false;
+      let emptyMediaPolls = 0;
+      let lastArtKey = "";
       let debugFreeze = false;
       async function pollMedia() {
-        if (debugFreeze) return;        if (die()) return;
+        if (debugFreeze || mediaBusy) return;
+        if (die()) return;
+        mediaBusy = true;
         const seq = ++mediaSeq;
         let info = null;
         try {
-          info = await ctx.native.mediaNowPlaying(s.sessionId || "");
+          info = await ctx.native.mediaNowPlaying(s.sessionId || "", lastArtKey);
         } catch {
           info = null;
+        } finally {
+          mediaBusy = false;
         }
         if (die() || seq !== mediaSeq) return;
         if (info && info.title) {
-          applyTrack(normalizeMedia(info, lastSpotify), performance.now());
-        } else if (!lastSpotify) {
-          track = null;
-          trackKey = "";
-          clearStage();
-          empty.innerHTML = `<div class="lc-empty-card"><div class="lc-empty-disc" aria-hidden="true"></div><h2>LyricalCinema</h2><p>Play something in any Windows player.</p><p class="muted">Spotify, VLC, a browser, Media Player — SMTC is enough.</p></div>`;
-          empty.hidden = false;
-          hud.hidden = true;
+          emptyMediaPolls = 0;
+          lastArtKey = info.art_key || "";
+          applyTrack(normalizeMedia(info, lastSpotify, track), performance.now());
+          return;
         }
+        // Give a starting player a moment, then stop showing the last track if
+        // its session disappeared (e.g. the player was closed).
+        emptyMediaPolls += 1;
+        if (emptyMediaPolls < 3) return;
+        emptyMediaPolls = 0;
+        lastArtKey = "";
+        if (lastSpotify) {
+          applyTrack(normalizeSpotify(lastSpotify), performance.now());
+          return;
+        }
+        track = null;
+        trackKey = "";
+        clearStage();
+        empty.innerHTML = `<div class="lc-empty-card"><div class="lc-empty-disc" aria-hidden="true"></div><h2>LyricalCinema</h2><p>Play something in any Windows player.</p><p class="muted">Spotify, VLC, a browser, Media Player — SMTC is enough.</p></div>`;
+        empty.hidden = false;
+        hud.hidden = true;
       }
 
       function nudge(delta) {

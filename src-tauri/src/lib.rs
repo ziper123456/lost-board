@@ -1264,11 +1264,18 @@ fn mood_cache() -> &'static StdMutex<std::collections::HashMap<String, MoodInfo>
 }
 
 fn main_artist_name(artist: &str) -> String {
-    let lower = artist.to_lowercase();
     let mut cut = artist.len();
     for marker in [",", "&", " feat", " ft.", " x "] {
-        if let Some(i) = lower.find(marker) {
-            cut = cut.min(i);
+        // ASCII markers only: scan the original so a lowercased string whose
+        // byte length differs (e.g. ẞ → ß, İ → i̇) can never split a char.
+        for (i, _) in artist.char_indices() {
+            let Some(slice) = artist.get(i..i + marker.len()) else {
+                continue;
+            };
+            if slice.eq_ignore_ascii_case(marker) {
+                cut = cut.min(i);
+                break;
+            }
         }
     }
     artist[..cut].trim().to_string()
@@ -3238,26 +3245,25 @@ async fn lyrics_get(
         return Ok(Some(hit));
     }
     ensure_lyrics_cache_loaded(&app);
-    let cached = lyrics_cache().lock().unwrap().get(&key).cloned();
-    if let Some(mut hit) = cached {
-        if let Some(result) = hit.as_mut() {
-            normalize_bilingual(result);
-        }
+    let cached_entry = lyrics_cache().lock().unwrap().get(&key).cloned();
+    let mut cached_result: Option<LyricsResult> = None;
+    let mut retrying_cached_plain = false;
+    if let Some(cached) = cached_entry {
+        let Some(mut hit) = cached else {
+            return Ok(None);
+        };
+        normalize_bilingual(&mut hit);
         // Old caches could contain a plain-only match that hid a word-synced
         // version. Retry those once; a still-plain result is stored with a
         // "-plain" source so it is trusted afterwards.
-        let retry = hit
-            .as_ref()
-            .map(|r| {
-                r.synced.is_empty()
-                    && !r.instrumental
-                    && !r.plain.is_empty()
-                    && !r.source.ends_with("-plain")
-            })
-            .unwrap_or(false);
-        if !retry {
-            return Ok(hit);
+        retrying_cached_plain = hit.synced.is_empty()
+            && !hit.instrumental
+            && !hit.plain.is_empty()
+            && !hit.source.ends_with("-plain");
+        if !retrying_cached_plain {
+            return Ok(Some(hit));
         }
+        cached_result = Some(hit);
     }
 
     let client = reqwest::Client::new();
@@ -3312,6 +3318,11 @@ async fn lyrics_get(
         if r.synced.is_empty() && !r.instrumental && !r.plain.is_empty() && !r.source.ends_with("-plain") {
             r.source.push_str("-plain");
         }
+    }
+
+    // A failed retry must not wipe good cached plain lyrics.
+    if result.is_none() && retrying_cached_plain {
+        return Ok(cached_result);
     }
 
     {
@@ -6975,6 +6986,17 @@ mod srs_tests {
         assert_eq!(clean_title("Plain Title"), "Plain Title");
         assert_eq!(clean_title("Song - Remastered 2011"), "Song");
         assert_eq!(clean_title("(Intro)"), "");
+    }
+
+    #[test]
+    fn main_artist_name_handles_unicode_and_ascii_markers() {
+        // Lowercasing can change byte lengths (ẞ → ß, İ → i̇); slicing the
+        // original at a lowercased byte index used to split a char and panic.
+        assert_eq!(main_artist_name("ẞ&"), "ẞ");
+        assert_eq!(main_artist_name("İrem & Guest"), "İrem");
+        assert_eq!(main_artist_name("İİ&İ周"), "İİ");
+        assert_eq!(main_artist_name("A feat. B"), "A");
+        assert_eq!(main_artist_name("Plain Artist"), "Plain Artist");
     }
 
     #[test]

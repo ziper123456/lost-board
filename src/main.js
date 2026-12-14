@@ -542,8 +542,13 @@ async openFolder(path) {
     if (window.__TAURI__) return invoke("spotify_cover_palette", { url });
     return null;
   },
-  async mediaNowPlaying(sessionId) {
-    if (window.__TAURI__) return invoke("media_now_playing", { sessionId: sessionId || null });
+  async mediaNowPlaying(sessionId, knownArtKey) {
+    if (window.__TAURI__) {
+      return invoke("media_now_playing", {
+        sessionId: sessionId || null,
+        knownArtKey: knownArtKey || null,
+      });
+    }
     return null;
   },
   async mediaSessions() {
@@ -1692,37 +1697,10 @@ function lyricalCinemaSettings() {
   const app = (state.apps.lyricalCinema = state.apps.lyricalCinema || {});
   if (!app.settings || typeof app.settings !== "object") app.settings = {};
   const s = app.settings;
-  const defaults = {
-    layout: "auto",
-    transition: "mixed",
-    intensity: 55,
-    reactivity: 0,
-    chaos: 35,
-    mood: true,
-    wordSync: true,
-    carry: true,
-    camera: "auto",
-    cameraAmount: 50,
-    choreo: true,
-    background: "art",
-    bgColor: "#0f0f14",
-    glow: true,
-    flashes: true,
-    autoAccent: true,
-    accent: "#ff4d6e",
-    dim: 55,
-    showInfo: true,
-    idleClock: true,
-    clock24: true,
-    pauseMode: "clock",
-    fpsCap: 30,
-    lowPower: false,
-    reduceMotion: "auto",
-    debug: false,
-    offsetMs: 0,
-    sessionId: "",
-    autosync: false,
-  };
+  // One source of truth: the app owns the defaults (it merges them on mount too).
+  const defaults =
+    (window.LostBoardApps && window.LostBoardApps.lyricalCinema && window.LostBoardApps.lyricalCinema.defaults) ||
+    {};
   for (const [k, v] of Object.entries(defaults)) {
     if (s[k] === undefined) s[k] = v;
   }

@@ -10,6 +10,16 @@ assert.equal(L.activeIndex(lines, 4999), 0);
 assert.equal(L.activeIndex(lines, 5000), 1);
 assert.equal(L.activeIndex(lines, 999999), 2);
 assert.equal(L.activeIndex([], 100), -1);
+// Timestamped blank lines (instrumental breaks) must not blank the shared
+// lyric views; the previous real line stays current.
+const withBlank = [
+  { t_ms: 0, text: "first" },
+  { t_ms: 1000, text: "" },
+  { t_ms: 2000, text: "second" },
+];
+assert.equal(L.activeIndex(withBlank, 1500), 0);
+assert.equal(L.activeIndex(withBlank, 2000), 2);
+assert.equal(L.activeIndex([{ t_ms: 0, text: "" }], 100), -1);
 
 assert.deepEqual(L.focusWindow(10, 5, 2, 3), { start: 3, end: 9 });
 assert.deepEqual(L.focusWindow(10, 0, 3, 3), { start: 0, end: 4 });
