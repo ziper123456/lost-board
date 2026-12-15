@@ -239,19 +239,53 @@ offsetClock.reset(2000, true, 300, 200000);
 assert.strictEqual(offsetClock.offsetMs, 500);
 assert.strictEqual(offsetClock.position(300), 2500);
 
-// a persistent 3s rewind snaps on the second backward sample
+// a real 3s rewind moves the reported position backwards and snaps immediately
 const seekClock = new Core.LyricsClock();
 seekClock.reset(10000, true, 10000, 200000);
 seekClock.sample(7000, true, 11000, 200000);
 assert.strictEqual(seekClock.offsetMs, 0);
-seekClock.sample(7000, true, 12000, 200000);
-assert.ok(Math.abs(seekClock.position(12000) - 7000) < 5);
+assert.ok(Math.abs(seekClock.position(11000) - 7000) < 5);
+seekClock.sample(7600, true, 11500, 200000);
+assert.ok(Math.abs(seekClock.position(11500) - 7600) < 60);
+
+// a 1-1.5s backward jump waits for a second lower report before snapping
+const confirmClock = new Core.LyricsClock();
+confirmClock.reset(10000, true, 10000, 200000);
+confirmClock.sample(8700, true, 10800, 200000);
+confirmClock.sample(8900, true, 11200, 200000);
+assert.ok(Math.abs(confirmClock.position(11200) - 8900) < 5);
 
 // one-off backward jitter (single small report) does not snap backwards
 const jitterClock = new Core.LyricsClock();
 jitterClock.reset(10000, true, 10000, 200000);
 jitterClock.sample(8500, true, 11000, 200000);
 assert.ok(jitterClock.position(11000) > 10400, "jitter should not rewind");
+jitterClock.sample(11500, true, 11200, 200000);
+assert.ok(jitterClock.position(11200) > 10400, "recovered jitter should not rewind");
+
+// Stale/quantised reports repeat the same position while playback advances;
+// they must keep predicting forward instead of snapping back every few seconds.
+const staleClock = new Core.LyricsClock();
+staleClock.reset(10000, true, 0, 200000);
+let stalePrev = 10000;
+for (let t = 500; t <= 6000; t += 500) {
+  staleClock.sample(10000, true, t, 200000);
+  const p = staleClock.position(t);
+  assert.ok(p >= stalePrev - 1, `stale clock went backwards at ${t}: ${p} < ${stalePrev}`);
+  stalePrev = p;
+}
+assert.ok(staleClock.position(6000) > 13500, `stale clock drifted back: ${staleClock.position(6000)}`);
+
+// Position updates every 2s still advance without backward line snaps.
+const stepClock = new Core.LyricsClock();
+stepClock.reset(8000, true, 0, 200000);
+let stepPrev = 8000;
+for (let t = 500; t <= 8000; t += 500) {
+  stepClock.sample(8000 + Math.floor(t / 2000) * 2000, true, t, 200000);
+  const p = stepClock.position(t);
+  assert.ok(p >= stepPrev - 1, `quantised clock went backwards at ${t}: ${p} < ${stepPrev}`);
+  stepPrev = p;
+}
 
 // tokenization: null and mixed Latin/CJK keep word boundaries
 assert.deepStrictEqual(Core.tokenize(null), []);

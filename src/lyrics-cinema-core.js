@@ -1569,7 +1569,8 @@ function compRing(words){
       this.playing = !!playing;
       this.durationMs = Math.max(0, Number(durationMs) || 0);
       this.lastDelta = 0;
-      this.backCount = 0;
+      this.lastReported = this.anchorPos;
+      this.pendingBack = null;
     }
     sample(positionMs, playing, at, durationMs) {
       const pos = Math.max(0, Number(positionMs) || 0);
@@ -1583,24 +1584,38 @@ function compRing(words){
       const predicted = this.anchorPos + (now - this.anchorAt);
       const delta = pos - predicted;
       this.lastDelta = delta;
-      if (delta < -1000) this.backCount = (this.backCount || 0) + 1;
-      else this.backCount = 0;
-      // A one-off 1–2 s backward report is normal SMTC jitter. Two consecutive
-      // backward reports (or a single large jump) are a real seek.
-      if (!wasPlaying || delta > 2000 || delta < -4000 || this.backCount >= 2) {
+      const prev = this.lastReported;
+      // A real rewind makes the *reported* position move backwards. Stale or
+      // quantised SMTC reports repeat the same position while playback advances;
+      // that makes the predicted clock run ahead (negative delta) but is not a
+      // seek, so it must never pull the lyric clock back. A clear backward jump
+      // (>1.5 s) snaps immediately; a 1–1.5 s jump waits one sample to be
+      // confirmed so one-off report jitter is ignored.
+      let seekBack = false;
+      if (prev != null && pos < prev - 1500) {
+        seekBack = true;
+        this.pendingBack = null;
+      } else if (this.pendingBack != null) {
+        if (pos < this.pendingBack - 750) seekBack = true;
+        this.pendingBack = null;
+      } else if (prev != null && pos < prev - 1000) {
+        this.pendingBack = prev;
+      }
+      if (!wasPlaying || delta > 2000 || seekBack) {
         this.anchorPos = pos;
         this.anchorAt = now;
-        this.backCount = 0;
+        this.pendingBack = null;
       } else if (delta > 0) {
         // Reports are quantised/delayed; correct forward quickly, but never
         // drag the lyric clock backwards on small noisy samples.
         this.anchorPos = predicted + Math.min(delta, 600) * 0.6;
         this.anchorAt = now;
       } else {
-        // Keep small backward noise from moving the clock backwards.
+        // Keep stale/report noise from moving the clock backwards.
         this.anchorPos = predicted + delta * 0.03;
         this.anchorAt = now;
       }
+      this.lastReported = pos;
       this.playing = true;
     }
     position(at) {
