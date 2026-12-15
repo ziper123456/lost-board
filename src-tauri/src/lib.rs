@@ -2851,7 +2851,10 @@ fn persist_local_lyrics(app: &tauri::AppHandle) -> Result<(), String> {
     let map = local_lyrics().lock().unwrap().clone();
     let text = serde_json::to_string(&map).map_err(|e| format!("serialize local lyrics: {e}"))?;
     let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, text).map_err(|e| format!("write local lyrics: {e}"))?;
+    if let Err(e) = fs::write(&tmp, text) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("write local lyrics: {e}"));
+    }
     if let Err(e) = fs::rename(&tmp, &path) {
         let _ = fs::remove_file(&tmp);
         return Err(format!("replace local lyrics: {e}"));
@@ -2869,10 +2872,17 @@ fn lyrics_key(title: &str, artist: &str, album: &str, duration_ms: u64) -> Strin
     )
 }
 
-/// Local user-imported lyrics are identified without duration: players report
-/// EndTime=0 on early polls and durations can differ by a second between
-/// players, which must not hide the user's own LRC.
-fn local_lyrics_key(title: &str, artist: &str, album: &str) -> String {
+/// Local user-imported lyrics are identified by title + artist only: players
+/// report EndTime=0 and sometimes an album-less/renamed album on early polls,
+/// and durations can differ by a second between players; none of that must
+/// hide the user's own LRC.
+fn local_lyrics_key(title: &str, artist: &str) -> String {
+    format!("local\u{1f}{}\u{1f}{}", title.trim(), artist.trim())
+}
+
+/// Key written by the first duration-independent local format. Kept as a
+/// fallback/removal key so imports made before the album was dropped still work.
+fn local_lyrics_album_key(title: &str, artist: &str, album: &str) -> String {
     format!(
         "local\u{1f}{}\u{1f}{}\u{1f}{}",
         title.trim(),
@@ -2881,11 +2891,59 @@ fn local_lyrics_key(title: &str, artist: &str, album: &str) -> String {
     )
 }
 
-fn local_lyrics_get(title: &str, artist: &str, album: &str, duration_ms: u64) -> Option<LyricsResult> {
+/// Older local entries were keyed by `lyrics_key` (title/artist/album/duration).
+fn local_lyrics_legacy_prefix(title: &str, artist: &str, album: &str) -> String {
+    format!(
+        "{}\u{1f}{}\u{1f}{}\u{1f}",
+        title.trim(),
+        artist.trim(),
+        album.trim()
+    )
+}
+
+fn local_lyrics_get(title: &str, artist: &str, album: &str) -> Option<LyricsResult> {
     let map = local_lyrics().lock().unwrap();
-    map.get(&local_lyrics_key(title, artist, album))
-        .or_else(|| map.get(&lyrics_key(title, artist, album, duration_ms)))
+    map.get(&local_lyrics_key(title, artist))
+        .or_else(|| map.get(&local_lyrics_album_key(title, artist, album)))
+        .or_else(|| {
+            let prefix = local_lyrics_legacy_prefix(title, artist, album);
+            map.iter()
+                .find(|(k, _)| k.starts_with(&prefix))
+                .map(|(_, v)| v)
+        })
         .cloned()
+}
+
+/// Remove every local key that can belong to this track (current title+artist
+/// key, the album-including key from the first fix, and legacy duration keys).
+/// Returns the removed entries so a failed persistence write can restore them.
+fn remove_local_lyrics_entries(
+    map: &mut std::collections::HashMap<String, LyricsResult>,
+    title: &str,
+    artist: &str,
+    album: &str,
+) -> std::collections::HashMap<String, LyricsResult> {
+    let mut removed = std::collections::HashMap::new();
+    let key = local_lyrics_key(title, artist);
+    if let Some(v) = map.remove(&key) {
+        removed.insert(key, v);
+    }
+    let album_key = local_lyrics_album_key(title, artist, album);
+    if let Some(v) = map.remove(&album_key) {
+        removed.insert(album_key, v);
+    }
+    let prefix = local_lyrics_legacy_prefix(title, artist, album);
+    let legacy: Vec<String> = map
+        .keys()
+        .filter(|k| k.starts_with(&prefix))
+        .cloned()
+        .collect();
+    for key in legacy {
+        if let Some(v) = map.remove(&key) {
+            removed.insert(key, v);
+        }
+    }
+    removed
 }
 
 /// Parse an LRC tag like `mm:ss.xx` / `mm:ss.xxx` into milliseconds.
@@ -3324,7 +3382,7 @@ async fn lyrics_get(
     let secs = duration_ms / 1000;
     let key = lyrics_key(&title, &artist, &album, duration_ms);
     ensure_local_lyrics_loaded(&app);
-    if let Some(hit) = local_lyrics_get(&title, &artist, &album, duration_ms) {
+    if let Some(hit) = local_lyrics_get(&title, &artist, &album) {
         return Ok(Some(hit));
     }
     ensure_lyrics_cache_loaded(&app);
@@ -3510,11 +3568,25 @@ async fn lyrics_import_local(
     .map_err(|e| e.to_string())??;
 
     ensure_local_lyrics_loaded(&app);
-    let key = local_lyrics_key(&title, &artist, &album);
-    local_lyrics().lock().unwrap().insert(key.clone(), parsed.clone());
+    let key = local_lyrics_key(&title, &artist);
+    // Replace the track's local entry under the current key and drop any
+    // duplicate stored under the older album/duration keys. Keep the previous
+    // entries so a failed disk write restores the exact prior state.
+    let previous = {
+        let mut map = local_lyrics().lock().unwrap();
+        let mut previous = remove_local_lyrics_entries(&mut map, &title, &artist, &album);
+        if let Some(old) = map.insert(key.clone(), parsed.clone()) {
+            previous.insert(key.clone(), old);
+        }
+        previous
+    };
     if let Err(e) = persist_local_lyrics(&app) {
         // Do not report a successful import that will vanish on restart.
-        local_lyrics().lock().unwrap().remove(&key);
+        let mut map = local_lyrics().lock().unwrap();
+        map.remove(&key);
+        for (old_key, old_value) in previous {
+            map.insert(old_key, old_value);
+        }
         return Err(e);
     }
     Ok(Some(parsed))
@@ -3530,16 +3602,23 @@ async fn lyrics_local_remove(
 ) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
         ensure_local_lyrics_loaded(&app);
+        let _ = duration_ms;
         let removed = {
             let mut map = local_lyrics().lock().unwrap();
-            let new_key = local_lyrics_key(&title, &artist, &album);
-            let old_key = lyrics_key(&title, &artist, &album, duration_ms);
-            map.remove(&new_key).is_some() | map.remove(&old_key).is_some()
+            remove_local_lyrics_entries(&mut map, &title, &artist, &album)
         };
-        if removed {
-            persist_local_lyrics(&app)?;
+        let any = !removed.is_empty();
+        if any {
+            if let Err(e) = persist_local_lyrics(&app) {
+                // The disk still holds the local LRC; put it back in memory.
+                let mut map = local_lyrics().lock().unwrap();
+                for (old_key, old_value) in removed {
+                    map.insert(old_key, old_value);
+                }
+                return Err(e);
+            }
         }
-        Ok::<bool, String>(removed)
+        Ok(any)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -7110,12 +7189,48 @@ mod srs_tests {
     }
 
     #[test]
-    fn local_lyrics_identity_ignores_duration_jitter() {
-        let a = local_lyrics_key("Song", "Artist", "Album");
-        let b = local_lyrics_key(" Song ", " Artist ", " Album ");
+    fn local_lyrics_identity_ignores_duration_and_album_jitter() {
+        let a = local_lyrics_key("Song", "Artist");
+        let b = local_lyrics_key(" Song ", " Artist ");
         assert_eq!(a, b);
-        assert!(!a.contains("\u{1f}0"));
+        assert!(!a.contains("Album"));
+        assert_eq!(
+            local_lyrics_album_key("Song", "Artist", "Album"),
+            "local\u{1f}Song\u{1f}Artist\u{1f}Album"
+        );
         assert_ne!(a, lyrics_key("Song", "Artist", "Album", 200_000));
+    }
+
+    #[test]
+    fn local_lrc_removal_captures_every_legacy_key() {
+        let mk = |text: &str| LyricsResult {
+            synced: vec![LyricsLine {
+                t_ms: 0,
+                text: text.into(),
+                alt: None,
+                words: None,
+            }],
+            plain: String::new(),
+            instrumental: false,
+            source: "local-lrc".into(),
+        };
+        let mut map = std::collections::HashMap::new();
+        map.insert(local_lyrics_key("Song", "Artist"), mk("new"));
+        map.insert(local_lyrics_album_key("Song", "Artist", "Album"), mk("album"));
+        map.insert(lyrics_key("Song", "Artist", "Album", 200_000), mk("legacy"));
+        map.insert(lyrics_key("Other", "Artist", "Album", 100_000), mk("other"));
+        let removed = remove_local_lyrics_entries(&mut map, "Song", "Artist", "Album");
+        assert_eq!(removed.len(), 3);
+        assert!(map.contains_key(&lyrics_key("Other", "Artist", "Album", 100_000)));
+        // A failed persistence write restores the exact prior map.
+        for (k, v) in removed {
+            map.insert(k, v);
+        }
+        assert_eq!(map.len(), 4);
+        assert_eq!(
+            map.get(&local_lyrics_key("Song", "Artist")).unwrap().synced[0].text,
+            "new"
+        );
     }
 
     #[test]

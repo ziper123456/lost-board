@@ -120,10 +120,14 @@
         changed = true;
       }
     }
-    if (!s.__replicaDefaults) {
+    const legacy = s.settingsVersion === undefined;
+    if (legacy && !s.__replicaDefaults) {
       if (s.accent === "#ff9a62") s.accent = "#ff4d6e";
       if (s.bgColor === "#050507") s.bgColor = "#0f0f14";
-      if (s.pauseMode === "dim") s.pauseMode = "clock";
+      // Do not rewrite pauseMode: "dim" is a valid user choice.
+      changed = true;
+    }
+    if (s.__replicaDefaults !== true) {
       s.__replicaDefaults = true;
       changed = true;
     }
@@ -470,6 +474,7 @@
       let idleMode = false;
       let lastBuildError = "";
       let statusOverride = "";
+      let lyricErrorTimer = 0;
       let lyricsPending = false;
       let lastStatusText = "";
       let lastSpotify = null;
@@ -492,6 +497,17 @@
       }
 
       const die = () => !alive || !root.isConnected;
+
+      function showLyricError(prefix, err) {
+        const raw = String((err && err.message) || err || "").replace(/\s+/g, " ").trim();
+        statusOverride = raw ? `${prefix}: ${raw.slice(0, 90)}` : prefix;
+        if (lyricErrorTimer) clearTimeout(lyricErrorTimer);
+        lyricErrorTimer = setTimeout(() => {
+          lyricErrorTimer = 0;
+          if (die()) return;
+          statusOverride = "";
+        }, 6000);
+      }
 
       function offsetFor(trackObj) {
         const key = window.LyricsUtil ? window.LyricsUtil.trackKey(trackObj) : `${trackObj.title}|${trackObj.artist}`;
@@ -2919,7 +2935,11 @@
         sweepDuplicateLines(now);
         const pos = clock.position(now);
         const jumpedForward = pos - lastPos > 2500;
-        const jumpedBack = pos - lastPos < -4000;
+        // LyricsClock snaps a rewind after two persistent backward samples
+        // (delta > 1 s each), so a 1.5–4 s seek can arrive as a 1.5–4 s jump
+        // here. Keep the threshold below that snap range so the renderer also
+        // resets autosync and allows stepping back to the previous line.
+        const jumpedBack = pos - lastPos < -1500;
         const jumped = jumpedForward || jumpedBack;
         if (jumped) resetAutoSync();
         lastPos = pos;
@@ -3126,8 +3146,10 @@
               rom = null;
             }
             if (my !== lyricsToken || die()) return;
-            if (Array.isArray(rom) && rom.length === lines.length) romanCache.set(cacheKey, rom);
-            else rom = null;
+            if (Array.isArray(rom) && rom.length === lines.length) {
+              if (romanCache.size > 200) romanCache.clear();
+              romanCache.set(cacheKey, rom);
+            } else rom = null;
           }
           if (rom) {
             lines = lines.map((L, i) => {
@@ -3158,7 +3180,6 @@
       function finishLyrics(tk) {
         if (die()) return;
         lyricsPending = false;
-        lyricsRetryable = false;
         statusOverride = "";
         const hasSynced = !!(lyrics && lyrics.synced && lyrics.synced.length);
         if (!hasSynced) {
@@ -3199,6 +3220,7 @@
         refreshRomUI();
         refreshRemoveUI();
         clearStage();
+        let failed = false;
         try {
           const res = await ctx.native.lyricsGet(tk.title, tk.artist, tk.album, tk.duration_ms || 0);
           if (my !== lyricsToken || die()) return;
@@ -3208,10 +3230,13 @@
           if (my === lyricsToken) {
             nativeLyrics = null;
             lyrics = null;
-            lyricsRetryable = true;
+            failed = true;
           }
         }
         if (my !== lyricsToken) return;
+        // Keep a failed load retryable for the 60 s health tick; successful
+        // loads (including stable plain/negative results) are terminal.
+        lyricsRetryable = failed;
         finishLyrics(tk);
       }
 
@@ -3955,6 +3980,7 @@
                 if (res && res.synced && res.synced.length) {
                   nativeLyrics = res;
                   romanLang = "";
+                  lyricsRetryable = false;
                   romanCache.clear();
                   ctx.invalidateLyricsCaches?.();
                   refreshRomUI();
@@ -3967,6 +3993,7 @@
                 }
               } catch (e) {
                 console.error("Import LRC failed", e);
+                showLyricError("LRC IMPORT FAILED", e);
               }
             })();
           }
@@ -3992,6 +4019,7 @@
                 await loadLyrics(tk);
               } catch (e) {
                 console.error("Remove LRC failed", e);
+                showLyricError("LRC REMOVE FAILED", e);
               }
             })();
           }
@@ -4025,9 +4053,11 @@
         if (camHoldTimer) clearTimeout(camHoldTimer);
         if (streamEnsureTimer) clearTimeout(streamEnsureTimer);
         if (streamPruneTimer) clearTimeout(streamPruneTimer);
+        if (lyricErrorTimer) clearTimeout(lyricErrorTimer);
         camHoldTimer = 0;
         streamEnsureTimer = 0;
         streamPruneTimer = 0;
+        lyricErrorTimer = 0;
         if (unlistenSpectrum) {
           try {
             unlistenSpectrum();

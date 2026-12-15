@@ -166,8 +166,8 @@ Spotify calls.
 | `lyrics_translations_clear()` | `→ Result<()>` | Clear translation cache. |
 | `lyrics_translations_export()` | `→ Result<Option<usize>>` | Save cache as pretty JSON. |
 | `lyrics_translations_import()` | `→ Result<Option<usize>>` | Merge without overwriting; returns added count. |
-| `lyrics_import_local(title, artist, album, duration_ms)` | `→ Result<Option<LyricsResult>>` | Async native picker; decode UTF-8/UTF-16/legacy (max 2 MB), parse `.lrc` incl. enhanced word tags, store under a duration-independent local key in `lyrics-local.json`, return it. Local lyrics win over LRCLIB. |
-| `lyrics_local_remove(title, artist, album, duration_ms)` | `→ Result<bool>` | Remove a stored local LRC for a track (wired to the Cinema “Remove LRC” button); persistence errors propagate. |
+| `lyrics_import_local(title, artist, album, duration_ms)` | `→ Result<Option<LyricsResult>>` | Async native picker; decode UTF-8/UTF-16/legacy (max 2 MB), parse `.lrc` incl. enhanced word tags, store under an album/duration-independent title+artist local key in `lyrics-local.json` (legacy keys still match), return it. Local lyrics win over LRCLIB; a failed disk write restores the previous entries and returns the error. |
+| `lyrics_local_remove(title, artist, album, duration_ms)` | `→ Result<bool>` | Remove a stored local LRC for a track across all key formats (wired to the Cinema “Remove LRC” button); a failed persistence write restores the entries and propagates the error. |
 
 Enhanced LRC `<mm:ss.xx>word` tags are parsed into `LyricsLine.words`; older cache entries load
 via `#[serde(default)]` and fall back to the estimated word timings in the frontend.
