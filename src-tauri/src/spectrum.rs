@@ -6,7 +6,7 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -21,8 +21,23 @@ const SAMPLE_RATE: u32 = 44_100;
 const FFT_SIZE: usize = 1024;
 const BANDS: usize = 64;
 
-static RUNNING: AtomicBool = AtomicBool::new(false);
-static HANDLE: OnceLock<Mutex<Option<JoinHandle<()>>>> = OnceLock::new();
+struct AudioState {
+    handle: Option<JoinHandle<()>>,
+    stop: Arc<AtomicBool>,
+    running: Arc<AtomicBool>,
+}
+
+static STATE: OnceLock<Mutex<AudioState>> = OnceLock::new();
+
+fn audio_state() -> &'static Mutex<AudioState> {
+    STATE.get_or_init(|| {
+        Mutex::new(AudioState {
+            handle: None,
+            stop: Arc::new(AtomicBool::new(false)),
+            running: Arc::new(AtomicBool::new(false)),
+        })
+    })
+}
 
 #[derive(Clone, Serialize, Default)]
 pub struct Spectrum {
@@ -33,11 +48,7 @@ pub struct Spectrum {
     pub bands: Vec<f32>,
 }
 
-fn handle() -> &'static Mutex<Option<JoinHandle<()>>> {
-    HANDLE.get_or_init(|| Mutex::new(None))
-}
-
-fn capture_loop(app: tauri::AppHandle, stop: std::sync::Arc<AtomicBool>) {
+fn capture_loop(app: tauri::AppHandle, stop: Arc<AtomicBool>) {
     let _ = initialize_mta();
     let mut planner = FftPlanner::<f32>::new();
     let fft = planner.plan_fft_forward(FFT_SIZE);
@@ -165,17 +176,36 @@ pub async fn cinema_audio_start(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 fn start_audio_sync(app: tauri::AppHandle) -> Result<(), String> {
-    if RUNNING.swap(true, Ordering::SeqCst) {
-        return Ok(());
+    let mut state = audio_state().lock().unwrap_or_else(|e| e.into_inner());
+    if state.handle.is_some() {
+        if state.running.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        // A previous worker exited on its own (panic/early return); reap it.
+        if let Some(handle) = state.handle.take() {
+            let _ = handle.join();
+        }
     }
-    let stop = std::sync::Arc::new(AtomicBool::new(false));
+    let stop = Arc::new(AtomicBool::new(false));
+    let running = Arc::new(AtomicBool::new(true));
     let stop_thread = stop.clone();
+    let running_thread = running.clone();
     let join = thread::spawn(move || {
         capture_loop(app, stop_thread);
-        RUNNING.store(false, Ordering::SeqCst);
+        running_thread.store(false, Ordering::SeqCst);
     });
-    *handle().lock().unwrap() = Some(join);
+    state.stop = stop;
+    state.running = running;
+    state.handle = Some(join);
     Ok(())
+}
+
+fn stop_audio_sync_locked(state: &mut AudioState) {
+    state.stop.store(true, Ordering::SeqCst);
+    if let Some(handle) = state.handle.take() {
+        let _ = handle.join();
+    }
+    state.running.store(false, Ordering::SeqCst);
 }
 
 #[tauri::command]
@@ -186,9 +216,50 @@ pub async fn cinema_audio_stop() -> Result<(), String> {
 }
 
 fn stop_audio_sync() -> Result<(), String> {
-    RUNNING.store(false, Ordering::SeqCst);
-    if let Some(h) = handle().lock().unwrap().take() {
-        let _ = h.join();
-    }
+    let mut state = audio_state().lock().unwrap_or_else(|e| e.into_inner());
+    stop_audio_sync_locked(&mut state);
     Ok(())
+}
+
+/// Synchronous stop used from the app exit handler (async commands cannot be
+/// awaited there). Safe to call when no capture thread is running.
+pub fn stop_on_exit() {
+    if let Ok(mut state) = audio_state().lock() {
+        stop_audio_sync_locked(&mut state);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stop_without_start_and_join_are_safe() {
+        // Exercise the state machine without a real WASAPI device. Keep this a
+        // single test because the state is process-global and tests run in
+        // parallel.
+        {
+            let mut state = audio_state().lock().unwrap();
+            stop_audio_sync_locked(&mut state);
+            assert!(state.handle.is_none());
+            assert!(!state.running.load(Ordering::SeqCst));
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        let running = Arc::new(AtomicBool::new(true));
+        let stop_thread = stop.clone();
+        let running_thread = running.clone();
+        let handle = thread::spawn(move || {
+            while !stop_thread.load(Ordering::SeqCst) {
+                thread::sleep(Duration::from_millis(2));
+            }
+            running_thread.store(false, Ordering::SeqCst);
+        });
+        let mut state = audio_state().lock().unwrap();
+        state.stop = stop;
+        state.running = running;
+        state.handle = Some(handle);
+        stop_audio_sync_locked(&mut state);
+        assert!(state.handle.is_none());
+        assert!(!state.running.load(Ordering::SeqCst));
+    }
 }

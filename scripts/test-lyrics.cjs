@@ -83,5 +83,14 @@ assert.equal(L.romanizableLang("Hello world", ""), "");
 assert.equal(L.romanizableLang("Việt Nam", ""), "");
 assert.equal(L.romanizableLang("日本語", "ja"), "ja");
 assert.equal(L.romanizableLang("東京 I love you", "ja"), "");
+assert.equal(L.romanizableLang("ｺﾝﾆﾁﾊ", ""), "ja");
+assert.equal(L.romanizableLang("", "ja"), "");
+assert.equal(L.romanizableLang("123", "ja"), "");
+assert.equal(L.romanizableLang("!!!", "ko"), "");
+
+// Content fingerprint changes when lyrics change even with the same line count.
+assert.notEqual(L.linesKey(["same", "count"]), L.linesKey(["changed", "text"]));
+assert.equal(L.linesKey(["a", "b"]), L.linesKey(["a", "b"]));
+assert.notEqual(L.linesKey(["a", "b"]), L.linesKey(["a\nb"]));
 
 console.log("lyrics: all assertions passed");

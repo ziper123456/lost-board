@@ -1266,7 +1266,9 @@ fn mood_cache() -> &'static StdMutex<std::collections::HashMap<String, MoodInfo>
 
 fn main_artist_name(artist: &str) -> String {
     let mut cut = artist.len();
-    for marker in [",", "&", " feat", " ft.", " x "] {
+    // Do not split on `&`: "Above & Beyond" and "R&B" are single artists, and
+    // keeping the full credit still works for multi-artist collabs.
+    for marker in [",", " feat", " ft.", " x "] {
         // ASCII markers only: scan the original so a lowercased string whose
         // byte length differs (e.g. ẞ → ß, İ → i̇) can never split a char.
         for (i, _) in artist.char_indices() {
@@ -1286,7 +1288,15 @@ fn main_artist_name(artist: &str) -> String {
 /// the session; network failure is non-fatal and returns an empty mood.
 #[tauri::command]
 async fn mood_lookup(title: String, artist: String, duration_ms: u64) -> Result<MoodInfo, String> {
-    let key = format!("{}|{}", title.trim().to_lowercase(), artist.trim().to_lowercase());
+    // Duration is part of the identity because it selects the Deezer version;
+    // keeping it out let an early EndTime=0 poll poison the cache for every
+    // later play of the same title/artist.
+    let key = format!(
+        "{}|{}|{}",
+        title.trim().to_lowercase(),
+        artist.trim().to_lowercase(),
+        duration_ms / 1000
+    );
     if let Some(hit) = mood_cache().lock().unwrap().get(&key).cloned() {
         return Ok(hit);
     }
@@ -1370,10 +1380,15 @@ async fn mood_lookup(title: String, artist: String, duration_ms: u64) -> Result<
         }
     }
 
-    let lfm_key = keyring::Entry::new(KEYRING_SERVICE, LASTFM_KEY_USER)
-        .and_then(|e| e.get_password())
-        .ok()
-        .filter(|k| !k.is_empty());
+    let lfm_key = tauri::async_runtime::spawn_blocking(|| {
+        keyring::Entry::new(KEYRING_SERVICE, LASTFM_KEY_USER)
+            .and_then(|e| e.get_password())
+            .ok()
+            .filter(|k| !k.is_empty())
+    })
+    .await
+    .ok()
+    .flatten();
     if let Some(key) = lfm_key {
         let base = "https://ws.audioscrobbler.com/2.0/?format=json&autocorrect=1".to_string();
         let mut tags: Vec<MoodTag> = Vec::new();
@@ -1479,7 +1494,12 @@ async fn mood_lookup(title: String, artist: String, duration_ms: u64) -> Result<
     }
 
     if !info.source.is_empty() {
-        mood_cache().lock().unwrap().insert(key, info.clone());
+        const MOOD_CACHE_MAX: usize = 500;
+        let mut cache = mood_cache().lock().unwrap();
+        if cache.len() >= MOOD_CACHE_MAX {
+            cache.clear();
+        }
+        cache.insert(key, info.clone());
     }
     Ok(info)
 }
@@ -2635,10 +2655,24 @@ fn hex_color(r: u8, g: u8, b: u8) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
+/// Decode untrusted cover/thumbnail bytes with strict dimension and allocation
+/// limits. Shared by the Spotify cover command and the Windows media source.
+pub(crate) fn decode_cover_image(bytes: &[u8]) -> Result<image::DynamicImage, String> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| format!("guess cover format: {e}"))?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(4096);
+    limits.max_image_height = Some(4096);
+    limits.max_alloc = Some(64 * 1024 * 1024);
+    reader.limits(limits);
+    reader.decode().map_err(|e| format!("decode cover: {e}"))
+}
+
 /// Decode an image and derive the accent/secondary pair. Shared by the Spotify
 /// cover command and the Windows media (SMTC) source.
 pub(crate) fn palette_from_image_bytes(bytes: &[u8]) -> Result<CoverPalette, String> {
-    let img = image::load_from_memory(bytes).map_err(|e| format!("decode cover: {e}"))?;
+    let img = decode_cover_image(bytes)?;
     let small = img
         .resize_exact(64, 64, image::imageops::FilterType::Triangle)
         .to_rgb8();
@@ -2793,30 +2827,39 @@ fn local_lyrics_file(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
 
 fn ensure_local_lyrics_loaded(app: &tauri::AppHandle) {
     use std::sync::atomic::Ordering;
+    // Hold the map lock while loading so a concurrent import/remove cannot
+    // insert into an empty map that is then overwritten by the old file.
+    let mut map = local_lyrics().lock().unwrap();
     if LOCAL_LYRICS_LOADED.swap(true, Ordering::SeqCst) {
         return;
     }
     let Some(path) = local_lyrics_file(app) else { return };
     if let Ok(text) = fs::read_to_string(&path) {
-        if let Ok(map) = serde_json::from_str::<std::collections::HashMap<String, LyricsResult>>(&text)
+        if let Ok(loaded) =
+            serde_json::from_str::<std::collections::HashMap<String, LyricsResult>>(&text)
         {
-            *local_lyrics().lock().unwrap() = map;
+            *map = loaded;
         }
     }
 }
 
-fn persist_local_lyrics(app: &tauri::AppHandle) {
-    let Some(path) = local_lyrics_file(app) else { return };
+fn persist_local_lyrics(app: &tauri::AppHandle) -> Result<(), String> {
+    let path = local_lyrics_file(app).ok_or_else(|| "no app data directory".to_string())?;
     if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
+        fs::create_dir_all(parent).map_err(|e| format!("create lyrics-local dir: {e}"))?;
     }
     let map = local_lyrics().lock().unwrap().clone();
-    if let Ok(text) = serde_json::to_string(&map) {
-        let tmp = path.with_extension("json.tmp");
-        if fs::write(&tmp, text).is_ok() {
-            let _ = fs::rename(&tmp, &path);
-        }
+    let text = serde_json::to_string(&map).map_err(|e| format!("serialize local lyrics: {e}"))?;
+    let tmp = path.with_extension("json.tmp");
+    if let Err(e) = fs::write(&tmp, text) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("write local lyrics: {e}"));
     }
+    if let Err(e) = fs::rename(&tmp, &path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("replace local lyrics: {e}"));
+    }
+    Ok(())
 }
 
 fn lyrics_key(title: &str, artist: &str, album: &str, duration_ms: u64) -> String {
@@ -2827,6 +2870,80 @@ fn lyrics_key(title: &str, artist: &str, album: &str, duration_ms: u64) -> Strin
         album.trim(),
         duration_ms / 1000
     )
+}
+
+/// Local user-imported lyrics are identified by title + artist only: players
+/// report EndTime=0 and sometimes an album-less/renamed album on early polls,
+/// and durations can differ by a second between players; none of that must
+/// hide the user's own LRC.
+fn local_lyrics_key(title: &str, artist: &str) -> String {
+    format!("local\u{1f}{}\u{1f}{}", title.trim(), artist.trim())
+}
+
+/// Key written by the first duration-independent local format. Kept as a
+/// fallback/removal key so imports made before the album was dropped still work.
+fn local_lyrics_album_key(title: &str, artist: &str, album: &str) -> String {
+    format!(
+        "local\u{1f}{}\u{1f}{}\u{1f}{}",
+        title.trim(),
+        artist.trim(),
+        album.trim()
+    )
+}
+
+/// Older local entries were keyed by `lyrics_key` (title/artist/album/duration).
+fn local_lyrics_legacy_prefix(title: &str, artist: &str, album: &str) -> String {
+    format!(
+        "{}\u{1f}{}\u{1f}{}\u{1f}",
+        title.trim(),
+        artist.trim(),
+        album.trim()
+    )
+}
+
+fn local_lyrics_get(title: &str, artist: &str, album: &str) -> Option<LyricsResult> {
+    let map = local_lyrics().lock().unwrap();
+    map.get(&local_lyrics_key(title, artist))
+        .or_else(|| map.get(&local_lyrics_album_key(title, artist, album)))
+        .or_else(|| {
+            let prefix = local_lyrics_legacy_prefix(title, artist, album);
+            map.iter()
+                .find(|(k, _)| k.starts_with(&prefix))
+                .map(|(_, v)| v)
+        })
+        .cloned()
+}
+
+/// Remove every local key that can belong to this track (current title+artist
+/// key, the album-including key from the first fix, and legacy duration keys).
+/// Returns the removed entries so a failed persistence write can restore them.
+fn remove_local_lyrics_entries(
+    map: &mut std::collections::HashMap<String, LyricsResult>,
+    title: &str,
+    artist: &str,
+    album: &str,
+) -> std::collections::HashMap<String, LyricsResult> {
+    let mut removed = std::collections::HashMap::new();
+    let key = local_lyrics_key(title, artist);
+    if let Some(v) = map.remove(&key) {
+        removed.insert(key, v);
+    }
+    let album_key = local_lyrics_album_key(title, artist, album);
+    if let Some(v) = map.remove(&album_key) {
+        removed.insert(album_key, v);
+    }
+    let prefix = local_lyrics_legacy_prefix(title, artist, album);
+    let legacy: Vec<String> = map
+        .keys()
+        .filter(|k| k.starts_with(&prefix))
+        .cloned()
+        .collect();
+    for key in legacy {
+        if let Some(v) = map.remove(&key) {
+            removed.insert(key, v);
+        }
+    }
+    removed
 }
 
 /// Parse an LRC tag like `mm:ss.xx` / `mm:ss.xxx` into milliseconds.
@@ -2845,49 +2962,73 @@ fn parse_time_tag(tag: &str) -> Option<u64> {
         2 => frac.parse::<u64>().ok()? * 10,
         _ => frac.get(..3)?.parse::<u64>().ok()?,
     };
-    Some(minutes * 60_000 + seconds * 1000 + ms)
+    minutes
+        .checked_mul(60_000)?
+        .checked_add(seconds.checked_mul(1_000)?)?
+        .checked_add(ms)
 }
 
-/// Parse enhanced-LRC inline word tags (`<mm:ss.xx>word`). Returns None when the
-/// line has no word timing, so old/plain LRC keeps its original text.
-fn parse_word_tags(raw: &str) -> Option<Vec<LyricWord>> {
-    let mut tags: Vec<(usize, u64, usize)> = Vec::new();
+fn shift_time(t: u64, offset_ms: i64) -> u64 {
+    let shifted = t as i128 + offset_ms as i128;
+    shifted.clamp(0, u64::MAX as i128) as u64
+}
+
+/// Parse enhanced-LRC inline word tags (`<mm:ss.xx>word`).
+///
+/// Returns `(word timings, display text)`. The display text is the original
+/// line with only valid word tags removed, so CJK lines and mid-word tags keep
+/// their exact spacing (`こんにちは`, `mid-ocean`). Word entries are tokenised
+/// from each tagged segment; the frontend ignores them when the token count
+/// does not match and falls back to estimated word times.
+fn parse_word_tags(raw: &str) -> (Option<Vec<LyricWord>>, String) {
+    let mut tags: Vec<(usize, usize, u64)> = Vec::new();
     let mut cursor = 0usize;
     while let Some(rel) = raw[cursor..].find('<') {
         let start = cursor + rel;
         let Some(end_rel) = raw[start..].find('>') else { break };
         let end = start + end_rel;
         if let Some(t) = parse_time_tag(raw[start + 1..end].trim()) {
-            tags.push((start, t, end + 1));
+            tags.push((start, end + 1, t));
         }
         cursor = end + 1;
     }
-    if tags.is_empty() {
-        return None;
+
+    // Strip valid tags while preserving every other character, including
+    // spaces and literal angle brackets that were not timestamps.
+    let mut text = String::with_capacity(raw.len());
+    let mut last = 0usize;
+    for (start, after, _) in &tags {
+        text.push_str(&raw[last..*start]);
+        last = *after;
     }
+    text.push_str(&raw[last..]);
+    let text = text.trim().to_string();
+
+    if tags.is_empty() {
+        return (None, text);
+    }
+
     let mut out = Vec::new();
-    for (i, (tag_start, t, after)) in tags.iter().enumerate() {
+    for (i, (tag_start, after, t)) in tags.iter().enumerate() {
         let end = tags.get(i + 1).map(|x| x.0).unwrap_or(raw.len());
-        let mut text = raw[*after..end].trim().to_string();
+        let mut piece = raw[*after..end].to_string();
         if i == 0 {
-            let prefix = raw[..*tag_start].trim();
+            let prefix = &raw[..*tag_start];
             if !prefix.is_empty() {
-                text = format!("{prefix} {text}").trim().to_string();
+                piece = format!("{prefix}{piece}");
             }
         }
-        if !text.is_empty() {
-            for word in text.split_whitespace() {
-                out.push(LyricWord {
-                    t_ms: *t,
-                    text: word.to_string(),
-                });
-            }
+        for word in piece.split_whitespace() {
+            out.push(LyricWord {
+                t_ms: *t,
+                text: word.to_string(),
+            });
         }
     }
     if out.is_empty() {
-        None
+        (None, text)
     } else {
-        Some(out)
+        (Some(out), text)
     }
 }
 
@@ -2927,15 +3068,7 @@ fn parse_lrc(raw: &str) -> Vec<LyricsLine> {
         }
         let raw = rest.trim();
         // Enhanced LRC: <mm:ss.xx>word tags provide per-word timings.
-        let words = parse_word_tags(raw);
-        let line_text = match &words {
-            Some(ws) => ws
-                .iter()
-                .map(|w| w.text.as_str())
-                .collect::<Vec<_>>()
-                .join(" "),
-            None => raw.to_string(),
-        };
+        let (words, line_text) = parse_word_tags(raw);
         // Some providers store bilingual lines as `original^translation`.
         let (text, alt) = match line_text.split_once('^') {
             Some((left, right)) => (
@@ -2945,12 +3078,19 @@ fn parse_lrc(raw: &str) -> Vec<LyricsLine> {
             None => (line_text.trim().to_string(), None),
         };
         for t in stamps {
-            let t = (t as i64 + offset_ms).max(0) as u64;
+            let shifted_words = words.as_ref().map(|ws| {
+                ws.iter()
+                    .map(|w| LyricWord {
+                        t_ms: shift_time(w.t_ms, offset_ms),
+                        text: w.text.clone(),
+                    })
+                    .collect()
+            });
             out.push(LyricsLine {
-                t_ms: t,
+                t_ms: shift_time(t, offset_ms),
                 text: text.clone(),
                 alt: alt.clone(),
-                words: words.clone(),
+                words: shifted_words,
             });
         }
     }
@@ -3242,7 +3382,7 @@ async fn lyrics_get(
     let secs = duration_ms / 1000;
     let key = lyrics_key(&title, &artist, &album, duration_ms);
     ensure_local_lyrics_loaded(&app);
-    if let Some(hit) = local_lyrics().lock().unwrap().get(&key).cloned() {
+    if let Some(hit) = local_lyrics_get(&title, &artist, &album) {
         return Ok(Some(hit));
     }
     ensure_lyrics_cache_loaded(&app);
@@ -3305,7 +3445,18 @@ async fn lyrics_get(
                             }
                         }
                     }
-                    result = best.map(|(_, r)| r);
+                    if let Some((_, candidate)) = best {
+                        // Never discard a valid exact plain match for nothing.
+                        // Prefer the search hit when it is synced, or when there
+                        // was no exact match at all.
+                        let current_synced = result
+                            .as_ref()
+                            .map(|r| !r.synced.is_empty())
+                            .unwrap_or(false);
+                        if !current_synced && (result.is_none() || !candidate.synced.is_empty()) {
+                            result = Some(candidate);
+                        }
+                    }
                 }
             }
         }
@@ -3321,9 +3472,26 @@ async fn lyrics_get(
         }
     }
 
-    // A failed retry must not wipe good cached plain lyrics.
+    // A failed retry must not wipe good cached plain lyrics, and must mark them
+    // as trusted plain results so the next lookup does not repeat the network
+    // timeout sequence.
     if result.is_none() && retrying_cached_plain {
-        return Ok(cached_result);
+        if let Some(mut hit) = cached_result {
+            if hit.synced.is_empty()
+                && !hit.instrumental
+                && !hit.plain.is_empty()
+                && !hit.source.ends_with("-plain")
+            {
+                hit.source.push_str("-plain");
+            }
+            {
+                let mut cache = lyrics_cache().lock().unwrap();
+                cache.insert(key, Some(hit.clone()));
+            }
+            persist_lyrics_cache(&app);
+            return Ok(Some(hit));
+        }
+        return Ok(None);
     }
 
     {
@@ -3337,10 +3505,25 @@ async fn lyrics_get(
     Ok(result)
 }
 
+fn decode_lrc_bytes(bytes: &[u8]) -> String {
+    if let Some((encoding, _)) = encoding_rs::Encoding::for_bom(bytes) {
+        return encoding.decode(bytes).0.into_owned();
+    }
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return text.trim_start_matches('\u{feff}').to_string();
+    }
+    // Legacy Windows files: let a detector choose the code page rather than
+    // rejecting the import outright.
+    let mut detector = chardetng::EncodingDetector::new();
+    detector.feed(bytes, true);
+    let encoding = detector.guess(None, false);
+    encoding.decode(bytes).0.into_owned()
+}
+
 /// Import a local `.lrc` for one track. Parsed once, stored in
 /// `lyrics-local.json`, and preferred over LRCLIB on every later lookup.
 #[tauri::command]
-fn lyrics_import_local(
+async fn lyrics_import_local(
     app: tauri::AppHandle,
     title: String,
     artist: String,
@@ -3351,45 +3534,94 @@ fn lyrics_import_local(
     if title.is_empty() {
         return Err("no track title".into());
     }
-    let Some(path) = rfd::FileDialog::new()
+    // Local keys intentionally ignore duration; keep the parameter for API
+    // compatibility but do not use it for identity.
+    let _ = duration_ms;
+    let Some(file) = rfd::AsyncFileDialog::new()
         .add_filter("LRC lyrics", &["lrc", "txt"])
         .pick_file()
+        .await
     else {
         return Ok(None);
     };
-    let raw = fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
-    let synced = parse_lrc(&raw);
-    if synced.is_empty() {
-        return Err("no timestamped lines found in this file".into());
-    }
-    let result = LyricsResult {
-        synced,
-        plain: String::new(),
-        instrumental: false,
-        source: "local-lrc".into(),
-    };
+    let path = file.path().to_path_buf();
+    let parsed = tauri::async_runtime::spawn_blocking(move || -> Result<LyricsResult, String> {
+        const MAX_LRC_BYTES: u64 = 2 * 1024 * 1024;
+        let meta = fs::metadata(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        if meta.len() > MAX_LRC_BYTES {
+            return Err("LRC file is too large (max 2 MB)".into());
+        }
+        let bytes = fs::read(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        let raw = decode_lrc_bytes(&bytes);
+        let synced = parse_lrc(&raw);
+        if synced.is_empty() {
+            return Err("no timestamped lines found in this file".into());
+        }
+        Ok(LyricsResult {
+            synced,
+            plain: String::new(),
+            instrumental: false,
+            source: "local-lrc".into(),
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
     ensure_local_lyrics_loaded(&app);
-    let key = lyrics_key(&title, &artist, &album, duration_ms);
-    local_lyrics().lock().unwrap().insert(key, result.clone());
-    persist_local_lyrics(&app);
-    Ok(Some(result))
+    let key = local_lyrics_key(&title, &artist);
+    // Replace the track's local entry under the current key and drop any
+    // duplicate stored under the older album/duration keys. Keep the previous
+    // entries so a failed disk write restores the exact prior state.
+    let previous = {
+        let mut map = local_lyrics().lock().unwrap();
+        let mut previous = remove_local_lyrics_entries(&mut map, &title, &artist, &album);
+        if let Some(old) = map.insert(key.clone(), parsed.clone()) {
+            previous.insert(key.clone(), old);
+        }
+        previous
+    };
+    if let Err(e) = persist_local_lyrics(&app) {
+        // Do not report a successful import that will vanish on restart.
+        let mut map = local_lyrics().lock().unwrap();
+        map.remove(&key);
+        for (old_key, old_value) in previous {
+            map.insert(old_key, old_value);
+        }
+        return Err(e);
+    }
+    Ok(Some(parsed))
 }
 
 #[tauri::command]
-fn lyrics_local_remove(
+async fn lyrics_local_remove(
     app: tauri::AppHandle,
     title: String,
     artist: String,
     album: String,
     duration_ms: u64,
 ) -> Result<bool, String> {
-    ensure_local_lyrics_loaded(&app);
-    let key = lyrics_key(&title, &artist, &album, duration_ms);
-    let removed = local_lyrics().lock().unwrap().remove(&key).is_some();
-    if removed {
-        persist_local_lyrics(&app);
-    }
-    Ok(removed)
+    tauri::async_runtime::spawn_blocking(move || {
+        ensure_local_lyrics_loaded(&app);
+        let _ = duration_ms;
+        let removed = {
+            let mut map = local_lyrics().lock().unwrap();
+            remove_local_lyrics_entries(&mut map, &title, &artist, &album)
+        };
+        let any = !removed.is_empty();
+        if any {
+            if let Err(e) = persist_local_lyrics(&app) {
+                // The disk still holds the local LRC; put it back in memory.
+                let mut map = local_lyrics().lock().unwrap();
+                for (old_key, old_value) in removed {
+                    map.insert(old_key, old_value);
+                }
+                return Err(e);
+            }
+        }
+        Ok(any)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 const LYRICS_LLM_MODEL: &str = "opencode-go/deepseek-v4.1-flash";
@@ -4541,7 +4773,7 @@ pub fn run() {
         .expect("error while building lost-board");
     app.run(|_app, event| {
         if matches!(event, tauri::RunEvent::Exit) {
-            let _ = spectrum::cinema_audio_stop();
+            spectrum::stop_on_exit();
             captions_translate::stop_on_exit();
         }
     });
@@ -6929,6 +7161,91 @@ mod srs_tests {
     }
 
     #[test]
+    fn enhanced_lrc_preserves_cjk_spacing_and_applies_offset() {
+        let lines = parse_lrc("[offset:500]\n[00:01.00]<00:01.00>こん<00:01.40>にちは\n");
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].t_ms, 1500);
+        assert_eq!(lines[0].text, "こんにちは");
+        let words = lines[0].words.as_ref().unwrap();
+        assert_eq!(words.len(), 2);
+        assert_eq!(words[0].t_ms, 1500);
+        assert_eq!(words[1].t_ms, 1900);
+        assert_eq!(words[0].text, "こん");
+        assert_eq!(words[1].text, "にちは");
+    }
+
+    #[test]
+    fn enhanced_lrc_keeps_mid_word_text_but_does_not_invent_spaces() {
+        let lines = parse_lrc("[00:01.00]mid-<00:01.20>ocean\n");
+        assert_eq!(lines[0].text, "mid-ocean");
+        assert!(lines[0].words.is_some());
+    }
+
+    #[test]
+    fn absurd_lrc_timestamps_do_not_overflow() {
+        assert!(parse_time_tag("999999999999999:00").is_none());
+        assert_eq!(shift_time(0, -5_000), 0);
+        assert_eq!(shift_time(1_000, 250), 1_250);
+    }
+
+    #[test]
+    fn local_lyrics_identity_ignores_duration_and_album_jitter() {
+        let a = local_lyrics_key("Song", "Artist");
+        let b = local_lyrics_key(" Song ", " Artist ");
+        assert_eq!(a, b);
+        assert!(!a.contains("Album"));
+        assert_eq!(
+            local_lyrics_album_key("Song", "Artist", "Album"),
+            "local\u{1f}Song\u{1f}Artist\u{1f}Album"
+        );
+        assert_ne!(a, lyrics_key("Song", "Artist", "Album", 200_000));
+    }
+
+    #[test]
+    fn local_lrc_removal_captures_every_legacy_key() {
+        let mk = |text: &str| LyricsResult {
+            synced: vec![LyricsLine {
+                t_ms: 0,
+                text: text.into(),
+                alt: None,
+                words: None,
+            }],
+            plain: String::new(),
+            instrumental: false,
+            source: "local-lrc".into(),
+        };
+        let mut map = std::collections::HashMap::new();
+        map.insert(local_lyrics_key("Song", "Artist"), mk("new"));
+        map.insert(local_lyrics_album_key("Song", "Artist", "Album"), mk("album"));
+        map.insert(lyrics_key("Song", "Artist", "Album", 200_000), mk("legacy"));
+        map.insert(lyrics_key("Other", "Artist", "Album", 100_000), mk("other"));
+        let removed = remove_local_lyrics_entries(&mut map, "Song", "Artist", "Album");
+        assert_eq!(removed.len(), 3);
+        assert!(map.contains_key(&lyrics_key("Other", "Artist", "Album", 100_000)));
+        // A failed persistence write restores the exact prior map.
+        for (k, v) in removed {
+            map.insert(k, v);
+        }
+        assert_eq!(map.len(), 4);
+        assert_eq!(
+            map.get(&local_lyrics_key("Song", "Artist")).unwrap().synced[0].text,
+            "new"
+        );
+    }
+
+    #[test]
+    fn lrc_import_decodes_utf8_utf16_and_legacy_bytes() {
+        assert_eq!(decode_lrc_bytes(b"plain lyric"), "plain lyric");
+        let mut utf16 = vec![0xFF, 0xFE];
+        for unit in "こんにちは".encode_utf16() {
+            utf16.extend_from_slice(&unit.to_le_bytes());
+        }
+        assert_eq!(decode_lrc_bytes(&utf16), "こんにちは");
+        // Non-UTF-8 legacy input must not reject the import outright.
+        assert!(!decode_lrc_bytes(&[0x81, 0x60, 0x82, 0xA0]).is_empty());
+    }
+
+    #[test]
     fn lrc_without_word_tags_keeps_words_none() {
         let lines = parse_lrc("[00:01.00]plain line");
         assert!(lines[0].words.is_none());
@@ -6994,9 +7311,11 @@ mod srs_tests {
     fn main_artist_name_handles_unicode_and_ascii_markers() {
         // Lowercasing can change byte lengths (ẞ → ß, İ → i̇); slicing the
         // original at a lowercased byte index used to split a char and panic.
-        assert_eq!(main_artist_name("ẞ&"), "ẞ");
-        assert_eq!(main_artist_name("İrem & Guest"), "İrem");
-        assert_eq!(main_artist_name("İİ&İ周"), "İİ");
+        assert_eq!(main_artist_name("ẞ&"), "ẞ&");
+        assert_eq!(main_artist_name("İrem & Guest"), "İrem & Guest");
+        assert_eq!(main_artist_name("İİ&İ周"), "İİ&İ周");
+        assert_eq!(main_artist_name("Above & Beyond"), "Above & Beyond");
+        assert_eq!(main_artist_name("R&B"), "R&B");
         assert_eq!(main_artist_name("A feat. B"), "A");
         assert_eq!(main_artist_name("Plain Artist"), "Plain Artist");
     }

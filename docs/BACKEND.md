@@ -166,8 +166,8 @@ Spotify calls.
 | `lyrics_translations_clear()` | `→ Result<()>` | Clear translation cache. |
 | `lyrics_translations_export()` | `→ Result<Option<usize>>` | Save cache as pretty JSON. |
 | `lyrics_translations_import()` | `→ Result<Option<usize>>` | Merge without overwriting; returns added count. |
-| `lyrics_import_local(title, artist, album, duration_ms)` | `→ Result<Option<LyricsResult>>` | Pick an `.lrc`, parse it (incl. enhanced word tags), store in `lyrics-local.json`, return it. Local lyrics win over LRCLIB. |
-| `lyrics_local_remove(title, artist, album, duration_ms)` | `→ Result<bool>` | Remove a stored local LRC for a track. |
+| `lyrics_import_local(title, artist, album, duration_ms)` | `→ Result<Option<LyricsResult>>` | Async native picker; decode UTF-8/UTF-16/legacy (max 2 MB), parse `.lrc` incl. enhanced word tags, store under an album/duration-independent title+artist local key in `lyrics-local.json` (legacy keys still match), return it. Local lyrics win over LRCLIB; a failed disk write restores the previous entries and returns the error. |
+| `lyrics_local_remove(title, artist, album, duration_ms)` | `→ Result<bool>` | Remove a stored local LRC for a track across all key formats (wired to the Cinema “Remove LRC” button); a failed persistence write restores the entries and propagates the error. |
 
 Enhanced LRC `<mm:ss.xx>word` tags are parsed into `LyricsLine.words`; older cache entries load
 via `#[serde(default)]` and fall back to the estimated word timings in the frontend.
@@ -285,15 +285,19 @@ container is stopped unless keep-running is set.
 | `cinema_audio_start()` | `→ Result<()>` | Start the loopback FFT thread; emits `cinema-spectrum` at ~30 Hz. |
 | `cinema_audio_stop()` | `→ Result<()>` | Stop and join the spectrum thread. |
 
-SMTC runs on a pool thread with a COM MTA apartment. Async WinRT operations are polled with a
-short timeout, so a misbehaving player can never hang the app. The media/artwork/spectrum commands
-are async `spawn_blocking` wrappers, so thumbnail/network/join waits never block the UI thread.
+SMTC runs on a pool thread with a balanced COM MTA apartment (RAII `CoUninitialize`). Async WinRT
+operations check `AsyncStatus` and return completed errors immediately; pending results are polled
+with a short timeout, so a misbehaving player can never hang the app. Every no-thumbnail path is
+negative-cached per track. The media/artwork/spectrum commands are async `spawn_blocking` wrappers,
+so thumbnail/network/join waits never block the UI thread. Decoded artwork is limited to
+4096×4096 / 64 MB and cover downloads stream-cap at 8 MB.
 Thumbnail reads can time out for some sessions (`IRandomAccessStreamReference::OpenReadAsync`);
 the frontend then falls back to the iTunes lookup (or Spotify cover art).
 
 The spectrum thread opens the default render device for loopback capture, converts stereo i16 to
 mono, applies a Hann window and a 1024-point FFT, and emits 64 log-spaced bands plus RMS/low/mid/
-high. It runs only while the LyricalCinema tab is mounted.
+high. It starts only when reactivity ≥ 10 or auto-sync is on, stops/joins on Cinema unmount or
+when those settings turn off, and is also stopped synchronously on app exit (`stop_on_exit`).
 
 ## 3. Data locations
 

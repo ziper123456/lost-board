@@ -53,7 +53,8 @@
 .lc-app.lc-invert .lc-clock,
 .lc-app.lc-invert .lc-idle-clock,
 .lc-app.lc-invert .lc-debug,
-.lc-app.lc-invert .lc-degraded {
+.lc-app.lc-invert .lc-degraded,
+.lc-app.lc-invert .lc-empty {
   filter: invert(1) hue-rotate(180deg);
 }
 
@@ -108,7 +109,7 @@
   100% { transform: scale(1.16) translate(1%, -2%) rotate(-0.3deg); }
 }
 
-.lc-app.lc-reduced .lc-bg { transform: none; filter: none; }
+.lc-app.lc-reduced .lc-bg { transform: none; }
 
 .lc-scrim {
   position: absolute;
@@ -137,7 +138,6 @@
 
 .lc-app.lc-degraded .lc-bg {
   animation: none;
-  filter: none;
   transform: none;
 }
 
@@ -231,6 +231,9 @@
 .lc-unit[dir="rtl"] * { letter-spacing: 0 !important; }
 
 .lc-app.lc-reduced .lc-unit { transition: opacity 0.2s linear; }
+.lc-app.lc-reduced .lc-cascade .lc-l,
+.lc-app.lc-reduced .lc-wave .lc-l { transition: opacity 0.15s linear; }
+.lc-app.lc-reduced .lc-progress span { transition: none; }
 
 /* Entrance timing per original theme. */
 .lc-theme-slam { transition: transform 0.85s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s 0.1s; }
@@ -596,7 +599,7 @@
   font-size: 11px;
   color: rgba(255, 255, 255, 0.6);
   opacity: 0.18;
-  pointer-events: auto;
+  pointer-events: none;
   transition: opacity 0.2s ease;
   z-index: 8;
 }
@@ -605,6 +608,7 @@
 .lc-sync:focus-within { opacity: 1; }
 
 .lc-sync button {
+  pointer-events: auto;
   appearance: none;
   border: 0;
   background: transparent;
@@ -615,6 +619,7 @@
   cursor: pointer;
 }
 
+.lc-sync button[hidden] { display: none; }
 .lc-sync button:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
 .lc-sync .lc-rom { opacity: 0.62; letter-spacing: 0.04em; }
 .lc-sync .lc-rom.on { color: var(--lc-accent); opacity: 1; }
@@ -661,7 +666,7 @@
   to { transform: translate(0.35%, -0.3%); }
 }
 
-.lc-app.lc-lowpower .lc-bg { filter: none; opacity: 0.5; }
+.lc-app.lc-lowpower .lc-bg { opacity: 0.5; }
 .lc-app.lc-lowpower .lc-glow { display: none; }
 
 @media (max-width: 820px) {

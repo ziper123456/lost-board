@@ -1630,6 +1630,10 @@ function appContext() {
     spotifyLyricsComp,
     spotifyAppSettings,
     lyricalCinemaSettings,
+    invalidateLyricsCaches: () => {
+      lyricsRomanizationCache.clear();
+      lyricsTranslationCache.clear();
+    },
     openSettings: (tab) => {
       settingsEl.classList.remove("hidden");
       activateTab(tab || "grid");
@@ -1698,15 +1702,24 @@ function spotifyAppSettings() {
 
 function lyricalCinemaSettings() {
   if (!state.apps || typeof state.apps !== "object") state.apps = {};
-  const app = (state.apps.lyricalCinema = state.apps.lyricalCinema || {});
+  if (!state.apps.lyricalCinema || typeof state.apps.lyricalCinema !== "object") {
+    state.apps.lyricalCinema = {};
+  }
+  const app = state.apps.lyricalCinema;
   if (!app.settings || typeof app.settings !== "object") app.settings = {};
   const s = app.settings;
-  // One source of truth: the app owns the defaults (it merges them on mount too).
-  const defaults =
-    (window.LostBoardApps && window.LostBoardApps.lyricalCinema && window.LostBoardApps.lyricalCinema.defaults) ||
-    {};
+  const appDef = window.LostBoardApps && window.LostBoardApps.lyricalCinema;
+  // One source of truth: the app owns the defaults and validation.
+  const defaults = (appDef && appDef.defaults) || {};
   for (const [k, v] of Object.entries(defaults)) {
     if (s[k] === undefined) s[k] = v;
+  }
+  if (appDef && typeof appDef.normalizeSettings === "function") {
+    if (appDef.normalizeSettings(s)) {
+      try {
+        saveState();
+      } catch {}
+    }
   }
   return s;
 }
@@ -1768,6 +1781,7 @@ function showSlot(n) {
       console.error(`Failed to unmount app "${mounted}"`, e);
     }
   }
+  delete appViewEl.__appHandle;
   clearBodyTimers(appViewEl);
   tabs.active = slot.slot;
   document.documentElement.dataset.app = slot.app || "";
@@ -1790,7 +1804,7 @@ function showSlot(n) {
     appViewEl.dataset.appId = slot.app;
     document.documentElement.dataset.view = "app";
     try {
-      APPS[slot.app].mount?.(appViewEl, appContext());
+      appViewEl.__appHandle = APPS[slot.app].mount?.(appViewEl, appContext()) || null;
     } catch (e) {
       console.error(`Failed to mount app "${slot.app}"`, e);
       appViewEl.innerHTML = `<div class="app-view-empty">This app could not start.</div>`;
@@ -2199,7 +2213,7 @@ async function renderLyricsBody(c, body) {
           <button class="btn ghost lyr-nudge" data-d="-100" title="Lyrics 0.1s earlier">−</button>
           <span class="lyr-off" title="Per-track lyric offset">0.0s</span>
           <button class="btn ghost lyr-nudge" data-d="100" title="Lyrics 0.1s later">+</button>
-          <button class="btn ghost lyr-rom" title="Romanize Japanese/Korean lyrics" aria-pressed="true">RO</button>
+          <button class="btn ghost lyr-rom" title="Romanize Japanese/Korean lyrics" aria-label="Toggle romanization" aria-pressed="true">RO</button>
           <button class="btn ghost lyr-retry" title="Retry translation with opencode" ${state.lyricsTranslate ? "" : "hidden"} disabled>Retry</button>
           <button class="btn ghost lyr-mode" title="Toggle full lyrics">Full</button>
         </span>
@@ -2311,8 +2325,8 @@ async function renderLyricsBody(c, body) {
     romBtn.classList.toggle("is-on", romanize);
     romBtn.setAttribute("aria-pressed", romanize ? "true" : "false");
     romBtn.title = romanize
-      ? "Romanization on — show native Japanese/Korean lyrics"
-      : "Romanization off — show romaji/romaja";
+      ? "Romanization on — show romaji/romaja"
+      : "Romanization off — show native Japanese/Korean lyrics";
   };
 
   const resolveRomanLang = async (text) => {
@@ -2338,9 +2352,9 @@ async function renderLyricsBody(c, body) {
     romanLang = lang;
     updateRomBtn();
     if (!lang || !romanize) return;
-    const cacheKey = `${key}|${lang}`;
+    const content = LyricsUtil.linesKey ? LyricsUtil.linesKey(lines) : String(lines.length);
+    const cacheKey = `${key}|${lang}|${content}`;
     let arr = lyricsRomanizationCache.get(cacheKey);
-    // Same track, changed lyrics (e.g. a re-import): refetch on a count mismatch.
     if (arr && arr.length !== lines.length) {
       lyricsRomanizationCache.delete(cacheKey);
       arr = null;
@@ -2352,8 +2366,10 @@ async function renderLyricsBody(c, body) {
         arr = null;
       }
       if (my !== romanToken || key !== trackKey || !body.isConnected) return;
-      if (Array.isArray(arr) && arr.length === lines.length) lyricsRomanizationCache.set(cacheKey, arr);
-      else arr = null;
+      if (Array.isArray(arr) && arr.length === lines.length) {
+        if (lyricsRomanizationCache.size > 200) lyricsRomanizationCache.clear();
+        lyricsRomanizationCache.set(cacheKey, arr);
+      } else arr = null;
     }
     if (!arr) return;
     if (synced.length) {
@@ -2597,14 +2613,25 @@ async function renderLyricsBody(c, body) {
   };
 
   const translateLines = async (lines, source, targets, key, opts = {}) => {
-    const cacheKey = `${key}|${source}|${targets.join(",")}`;
+    const content = LyricsUtil.linesKey ? LyricsUtil.linesKey(lines) : String(lines.length);
+    const cacheKey = `${key}|${source}|${targets.join(",")}|${content}`;
     if (!opts.force && lyricsTranslationCache.has(cacheKey)) {
-      translations = lyricsTranslationCache.get(cacheKey);
-      fullRenderKey = "";
-      renderLines();
-      clearTranslationError();
-      showTransStatus("");
-      return;
+      const cached = lyricsTranslationCache.get(cacheKey);
+      if (cached) {
+        const lengthsOk = targets.every((t) => {
+          const arr = cached[t];
+          return !arr || arr.length === lines.length;
+        });
+        if (lengthsOk) {
+          translations = cached;
+          fullRenderKey = "";
+          renderLines();
+          clearTranslationError();
+          showTransStatus("");
+          return;
+        }
+      }
+      lyricsTranslationCache.delete(cacheKey);
     }
     if (translating) return;
     translating = true;
@@ -2618,6 +2645,7 @@ async function renderLyricsBody(c, body) {
         showTranslationError("Translation unavailable");
         return;
       }
+      if (lyricsTranslationCache.size > 100) lyricsTranslationCache.clear();
       lyricsTranslationCache.set(cacheKey, res.translations);
       translations = res.translations;
       fullRenderKey = "";
@@ -2690,6 +2718,7 @@ async function renderLyricsBody(c, body) {
     plainRom = null;
     romanLang = "";
     romanToken++;
+    updateRomBtn();
     clearTranslationError();
     showTransStatus("");
     status = "loading";
@@ -2705,7 +2734,11 @@ async function renderLyricsBody(c, body) {
         renderLines();
         return;
       }
-      synced = Array.isArray(res.synced) ? res.synced : [];
+      // Timestamped blank lines drive Cinema's designed breaks; the shared
+      // lyric views keep only real lines so blank rows/slots do not appear.
+      synced = Array.isArray(res.synced)
+        ? res.synced.filter((l) => l && typeof l.text === "string" && l.text.trim())
+        : [];
       plainLines = typeof res.plain === "string" ? LyricsUtil.parsePlain(res.plain) : [];
       instrumental = res.instrumental === true;
       status = "ready";
@@ -7544,8 +7577,9 @@ function renderLyricsSettings() {
         ioStatus.textContent = "cancelled";
         return;
       }
-      // Drop the in-memory cache so the imported disk entries are used.
+      // Drop the in-memory caches so the imported disk entries are used.
       lyricsTranslationCache.clear();
+      lyricsRomanizationCache.clear();
       ioStatus.textContent = `added ${n} new entries (existing kept)`;
       render();
     } catch (e) {
@@ -7621,6 +7655,7 @@ function renderLyricsSettings() {
       /* best effort */
     }
     lyricsTranslationCache.clear();
+    lyricsRomanizationCache.clear();
     render();
     renderLyricsSettings();
   });
@@ -9358,19 +9393,37 @@ function setSlotApp(slotNumber, appId) {
   renderTabsSettings();
 }
 
+let cinemaSettingsRenderToken = 0;
+let cinemaSettingsSaveTimer = 0;
+
 function renderCinemaSettings() {
   const panel = document.getElementById("cinema-list");
   if (!panel) return;
+  const renderToken = ++cinemaSettingsRenderToken;
+  clearTimeout(cinemaSettingsSaveTimer);
   const s = lyricalCinemaSettings();
+  const v = (value) => escapeHtml(String(value));
   const core = window.LyricsCinemaCore || { layouts: ["flow", "stack", "hero"], transitions: ["fade", "rise", "wipe", "pop", "slam"] };
-  const refresh = () => {
+  const refresh = (forceRemount) => {
+    if (renderToken !== cinemaSettingsRenderToken) return;
     const tabs = viewTabsConfig();
-    if (tabs.slots[tabs.active - 1]?.app === "lyricalCinema") showSlot(tabs.active);
+    if (tabs.slots[tabs.active - 1]?.app !== "lyricalCinema") return;
+    const handle = appViewEl && appViewEl.__appHandle;
+    if (!forceRemount && handle && typeof handle.setSettings === "function") handle.setSettings();
+    else showSlot(tabs.active);
   };
-  let saveT = 0;
+  const markCustom = () => {
+    if (s.preset === "custom") return;
+    s.preset = "custom";
+    const preset = panel.querySelector("#lc-preset");
+    if (preset) preset.value = "custom";
+  };
   const scheduleSave = () => {
-    clearTimeout(saveT);
-    saveT = setTimeout(saveState, 300);
+    markCustom();
+    clearTimeout(cinemaSettingsSaveTimer);
+    cinemaSettingsSaveTimer = setTimeout(() => {
+      if (renderToken === cinemaSettingsRenderToken) saveState();
+    }, 300);
   };
 
   panel.innerHTML = "";
@@ -9401,8 +9454,8 @@ function renderCinemaSettings() {
           .join("")}
       </select>
     </label>
-    <label>Chaos <input id="lc-chaos" type="range" min="0" max="100" step="5" value="${s.chaos}" /> <span class="muted" id="lc-chaos-val">${s.chaos}</span></label>
-    <label>Camera amount <input id="lc-camamount" type="range" min="0" max="100" step="5" value="${s.cameraAmount}" /> <span class="muted" id="lc-camamount-val">${s.cameraAmount}</span></label>
+    <label>Chaos <input id="lc-chaos" type="range" min="0" max="100" step="5" value="${v(s.chaos)}" /> <span class="muted" id="lc-chaos-val">${v(s.chaos)}</span></label>
+    <label>Camera amount <input id="lc-camamount" type="range" min="0" max="100" step="5" value="${v(s.cameraAmount)}" /> <span class="muted" id="lc-camamount-val">${v(s.cameraAmount)}</span></label>
     <label><input id="lc-choreo" type="checkbox" class="switch" ${s.choreo ? "checked" : ""} /> Section choreography</label>
     <label><input id="lc-mood" type="checkbox" class="switch" ${s.mood ? "checked" : ""} /> Section mood</label>`;
   panel.appendChild(presetRow);
@@ -9411,8 +9464,8 @@ function renderCinemaSettings() {
     s.preset = name;
     Object.assign(s, PRESETS[name] || {});
     saveState();
-    renderCinemaSettings();
     refresh();
+    renderCinemaSettings();
   });
   const chaosInput = presetRow.querySelector("#lc-chaos");
   const chaosVal = presetRow.querySelector("#lc-chaos-val");
@@ -9421,14 +9474,16 @@ function renderCinemaSettings() {
     chaosVal.textContent = String(s.chaos);
     scheduleSave();
   });
-  chaosInput.addEventListener("change", refresh);
+  chaosInput.addEventListener("change", () => refresh());
   presetRow.querySelector("#lc-mood").addEventListener("change", (e) => {
     s.mood = e.target.checked;
+    markCustom();
     saveState();
     refresh();
   });
   presetRow.querySelector("#lc-choreo").addEventListener("change", (e) => {
     s.choreo = e.target.checked;
+    markCustom();
     saveState();
     refresh();
   });
@@ -9439,7 +9494,7 @@ function renderCinemaSettings() {
     camAmountVal.textContent = String(s.cameraAmount);
     scheduleSave();
   });
-  camAmount.addEventListener("change", refresh);
+  camAmount.addEventListener("change", () => refresh());
 
   const moodRow = document.createElement("div");
   moodRow.className = "item-row";
@@ -9452,12 +9507,14 @@ function renderCinemaSettings() {
   panel.appendChild(moodRow);
   const lfmStatus = moodRow.querySelector("#lc-lfm-status");
   const lfmRefresh = async () => {
+    let has = false;
     try {
-      const has = await native.lastfmKeyStatus();
-      lfmStatus.textContent = has ? "Last.fm connected" : "Last.fm not configured";
+      has = await native.lastfmKeyStatus();
     } catch {
-      lfmStatus.textContent = "Last.fm not configured";
+      has = false;
     }
+    if (renderToken !== cinemaSettingsRenderToken || !panel.isConnected) return;
+    lfmStatus.textContent = has ? "Last.fm connected" : "Last.fm not configured";
   };
   void lfmRefresh();
   moodRow.querySelector("#lc-lfm-save").addEventListener("click", async () => {
@@ -9526,9 +9583,9 @@ function renderCinemaSettings() {
   const feel = document.createElement("div");
   feel.className = "item-row";
   feel.innerHTML = `
-    <label>Intensity <input id="lc-intensity" type="range" min="0" max="100" step="5" value="${s.intensity}" /> <span class="muted" id="lc-intensity-val">${s.intensity}</span></label>
-    <label>Audio react <input id="lc-reactivity" type="range" min="0" max="100" step="5" value="${s.reactivity}" /> <span class="muted" id="lc-reactivity-val">${s.reactivity}</span></label>
-    <label>Dim <input id="lc-dim" type="range" min="0" max="100" step="5" value="${s.dim}" /> <span class="muted" id="lc-dim-val">${s.dim}%</span></label>
+    <label>Intensity <input id="lc-intensity" type="range" min="0" max="100" step="5" value="${v(s.intensity)}" /> <span class="muted" id="lc-intensity-val">${v(s.intensity)}</span></label>
+    <label>Audio react <input id="lc-reactivity" type="range" min="0" max="100" step="5" value="${v(s.reactivity)}" /> <span class="muted" id="lc-reactivity-val">${v(s.reactivity)}</span></label>
+    <label>Dim <input id="lc-dim" type="range" min="0" max="100" step="5" value="${v(s.dim)}" /> <span class="muted" id="lc-dim-val">${v(s.dim)}%</span></label>
     <label><input id="lc-word" type="checkbox" class="switch" ${s.wordSync ? "checked" : ""} /> Word-by-word</label>
     <label><input id="lc-glow" type="checkbox" class="switch" ${s.glow ? "checked" : ""} /> Glow</label>
     <label><input id="lc-flashes" type="checkbox" class="switch" ${s.flashes ? "checked" : ""} /> Flashes</label>`;
@@ -9570,9 +9627,9 @@ function renderCinemaSettings() {
   const layoutScale = document.createElement("div");
   layoutScale.className = "item-row";
   layoutScale.innerHTML = `
-    <label>HUD size <input id="lc-infosize" type="range" min="60" max="160" step="5" value="${s.infoSize}" /> <span class="muted">${s.infoSize}%</span></label>
-    <label>HUD lift <input id="lc-hudlift" type="range" min="0" max="20" step="1" value="${s.hudLift}" /> <span class="muted">${s.hudLift}%</span></label>
-    <label>Clock size <input id="lc-clocksize" type="range" min="50" max="180" step="5" value="${s.clockSize}" /> <span class="muted">${s.clockSize}%</span></label>`;
+    <label>HUD size <input id="lc-infosize" type="range" min="60" max="160" step="5" value="${v(s.infoSize)}" /> <span class="muted">${v(s.infoSize)}%</span></label>
+    <label>HUD lift <input id="lc-hudlift" type="range" min="0" max="20" step="1" value="${v(s.hudLift)}" /> <span class="muted">${v(s.hudLift)}%</span></label>
+    <label>Clock size <input id="lc-clocksize" type="range" min="50" max="180" step="5" value="${v(s.clockSize)}" /> <span class="muted">${v(s.clockSize)}%</span></label>`;
   panel.appendChild(layoutScale);
   const bindRange = (id, key, fmt) => {
     const el = layoutScale.querySelector(id);
@@ -9582,7 +9639,7 @@ function renderCinemaSettings() {
       if (label) label.textContent = fmt ? fmt(s[key]) : String(s[key]);
       scheduleSave();
     });
-    el.addEventListener("change", refresh);
+    el.addEventListener("change", () => refresh());
   };
   bindRange("#lc-infosize", "infoSize", (v) => `${v}%`);
   bindRange("#lc-hudlift", "hudLift", (v) => `${v}%`);
@@ -9612,7 +9669,7 @@ function renderCinemaSettings() {
   const sync = document.createElement("div");
   sync.className = "item-row";
   sync.innerHTML = `
-    <label>Global offset <input id="lc-offset" type="range" min="-2000" max="2000" step="50" value="${s.offsetMs}" /> <span class="muted" id="lc-offset-val">${s.offsetMs > 0 ? "+" : ""}${s.offsetMs} ms</span></label>
+    <label>Global offset <input id="lc-offset" type="range" min="-2000" max="2000" step="50" value="${v(s.offsetMs)}" /> <span class="muted" id="lc-offset-val">${s.offsetMs > 0 ? "+" : ""}${v(s.offsetMs)} ms</span></label>
     <label><input id="lc-autosync" type="checkbox" class="switch" ${s.autosync ? "checked" : ""} /> Auto-sync from audio</label>
     <label>Player
       <select id="lc-session"><option value="">Automatic (active player)</option></select>
@@ -9632,6 +9689,7 @@ function renderCinemaSettings() {
       if (kind === "checked") s[key] = e.target.checked;
       else if (kind === "number") s[key] = Number(e.target.value);
       else s[key] = e.target.value;
+      if (key !== "preset") markCustom();
       if (kind === "input") scheduleSave();
       else saveState();
       if (kind !== "input") refresh();
@@ -9659,7 +9717,6 @@ function renderCinemaSettings() {
   bind("#lc-autoreduce", "autoReduce", "checked");
   bind("#lc-debug", "debug", "checked");
   bind("#lc-accent", "accent");
-  bind("#lc-offset", "offsetMs", "number");
   bind("#lc-autosync", "autosync", "checked");
 
   const intensity = panel.querySelector("#lc-intensity");
@@ -9669,7 +9726,7 @@ function renderCinemaSettings() {
     intensityVal.textContent = String(s.intensity);
     scheduleSave();
   });
-  intensity.addEventListener("change", refresh);
+  intensity.addEventListener("change", () => refresh());
 
   const reactivity = panel.querySelector("#lc-reactivity");
   const reactivityVal = panel.querySelector("#lc-reactivity-val");
@@ -9678,7 +9735,7 @@ function renderCinemaSettings() {
     reactivityVal.textContent = String(s.reactivity);
     scheduleSave();
   });
-  reactivity.addEventListener("change", refresh);
+  reactivity.addEventListener("change", () => refresh());
 
   const dim = panel.querySelector("#lc-dim");
   const dimVal = panel.querySelector("#lc-dim-val");
@@ -9687,7 +9744,7 @@ function renderCinemaSettings() {
     dimVal.textContent = `${s.dim}%`;
     scheduleSave();
   });
-  dim.addEventListener("change", refresh);
+  dim.addEventListener("change", () => refresh());
 
   const offset = panel.querySelector("#lc-offset");
   const offsetVal = panel.querySelector("#lc-offset-val");
@@ -9696,20 +9753,21 @@ function renderCinemaSettings() {
     offsetVal.textContent = `${s.offsetMs > 0 ? "+" : ""}${s.offsetMs} ms`;
     scheduleSave();
   });
-  offset.addEventListener("change", refresh);
+  offset.addEventListener("change", () => refresh());
 
   resetRow.querySelector("#lc-reset").addEventListener("click", () => {
+    clearTimeout(cinemaSettingsSaveTimer);
     delete state.apps.lyricalCinema;
     saveState();
+    refresh(true);
     renderCinemaSettings();
-    refresh();
   });
 
   const sessionEl = panel.querySelector("#lc-session");
   void (async () => {
     try {
       const list = (await native.mediaSessions()) || [];
-      if (!list.length) return;
+      if (!list.length || renderToken !== cinemaSettingsRenderToken || !panel.isConnected) return;
       sessionEl.innerHTML =
         `<option value="">Automatic (active player)</option>` +
         list
@@ -9721,6 +9779,7 @@ function renderCinemaSettings() {
           )
           .join("");
       sessionEl.addEventListener("change", (e) => {
+        if (renderToken !== cinemaSettingsRenderToken) return;
         s.sessionId = e.target.value;
         saveState();
         refresh();
