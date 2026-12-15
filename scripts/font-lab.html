@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LyricalCinema font coverage lab</title>
+  <!-- Same stylesheet the Cinema app loads, so these are the real stacks. -->
+  <link rel="stylesheet" href="../src/lyrical-cinema.css" />
+  <link rel="stylesheet" href="../src/cinema-fonts.css" />
+  <style>
+    :root { --lab-size: 56px; --lab-bg: #17181c; --lab-card: #1f2026; --lab-line: #34353d; --lab-text: #f0ede8; --lab-muted: #9a978f; --lab-accent: #e0a080; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; background: var(--lab-bg); color: var(--lab-text); font-family: "Segoe UI", system-ui, sans-serif; }
+    body { padding: 28px clamp(18px, 4vw, 56px) 80px; }
+    body.lab-light { --lab-bg: #f4efe7; --lab-card: #fffaf2; --lab-line: #ded4c4; --lab-text: #2f2922; --lab-muted: #776b5d; --lab-accent: #a8583b; }
+    h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: -0.02em; }
+    .lab-sub { max-width: 980px; margin: 0 0 22px; color: var(--lab-muted); line-height: 1.55; }
+    .lab-controls { display: flex; flex-wrap: wrap; gap: 16px 26px; align-items: center; padding: 12px 16px; margin: 0 0 22px; border: 1px solid var(--lab-line); border-radius: 10px; background: var(--lab-card); }
+    .lab-controls label { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--lab-muted); }
+    .lab-controls input[type="range"] { width: 150px; }
+    .lab-controls input[type="checkbox"] { accent-color: var(--lab-accent); }
+    .lab-controls output { min-width: 46px; color: var(--lab-text); font-variant-numeric: tabular-nums; }
+    .lab-warn { margin: 0 0 26px; padding: 12px 16px; border-left: 3px solid var(--lab-accent); background: var(--lab-card); color: var(--lab-muted); line-height: 1.55; font-size: 13px; }
+    .lab-warn b { color: var(--lab-text); }
+    .lab-block { margin: 0 0 24px; padding: 18px clamp(14px, 2vw, 24px) 20px; border: 1px solid var(--lab-line); border-radius: 12px; background: var(--lab-card); }
+    .lab-block h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin: 0 0 4px; font-size: 17px; letter-spacing: -0.01em; }
+    .lab-block h2 code { color: var(--lab-accent); font-family: "Cascadia Mono", Consolas, monospace; font-size: 13px; font-weight: 400; }
+    .lab-stack { margin: 0 0 16px; color: var(--lab-muted); font-family: "Cascadia Mono", Consolas, monospace; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+    .lab-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 14px; }
+    .lab-cell { min-width: 0; padding: 12px 14px 14px; border: 1px solid var(--lab-line); border-radius: 8px; }
+    .lab-cell h3 { margin: 0 0 8px; color: var(--lab-muted); font: 700 10px/1.4 "Segoe UI", system-ui, sans-serif; letter-spacing: 0.12em; text-transform: uppercase; }
+    .lab-line { margin: 0; font-size: var(--lab-size); line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
+    .lab-line.small { font-size: calc(var(--lab-size) * 0.72); }
+    .lab-line.chars { font-size: calc(var(--lab-size) * 0.62); line-height: 1.7; letter-spacing: 0.06em; }
+    .lab-line .mark { color: var(--lab-accent); }
+    .lab-ref { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px; }
+    .lab-ref-serif { font-family: "Times New Roman", serif; }
+    .lab-ref-sans { font-family: "Segoe UI", sans-serif; }
+    .lab-secondary { font-size: 28px; line-height: 1.5; }
+    .lab-secondary .lc-idle-clock { position: static; inset: auto; display: flex; align-items: flex-start; gap: 0.4em; font-size: 28px; }
+    .lab-secondary .lc-clock { font-size: 28px; }
+    .lab-secondary .lc-song { max-width: none; opacity: 1; }
+    .lab-secondary .lc-title, .lab-secondary .lc-artist { max-width: none; }
+    .lab-secondary .lc-adlib { position: static; right: auto; bottom: auto; max-width: none; }
+    details { margin-top: 12px; }
+    summary { cursor: pointer; color: var(--lab-muted); font-size: 12px; }
+    summary:hover { color: var(--lab-text); }
+    .lab-foot { margin-top: 28px; color: var(--lab-muted); font-size: 12px; line-height: 1.6; }
+    .lab-foot code { color: var(--lab-accent); }
+    @media (max-width: 620px) { :root { --lab-size: 42px; } body { padding: 20px 14px 60px; } }
+  </style>
+</head>
+<body>
+  <h1>LyricalCinema font coverage lab</h1>
+  <p class="lab-sub">
+    Each block uses the exact font class from <code>src/lyrical-cinema.css</code>, with Spanish, German and Vietnamese
+    samples. The goal is to catch <b>per-glyph fallback</b>: the first font lacks an accent, so the browser borrows that
+    glyph (or its combining mark) from another font, and the mark lands detached or in a different shape.
+  </p>
+
+  <div class="lab-controls">
+    <label>Sample size <input id="lab-size" type="range" min="28" max="120" step="2" value="56" /> <output id="lab-size-out">56 px</output></label>
+    <label><input id="lab-light" type="checkbox" /> Light background</label>
+    <label><input id="lab-uppercase" type="checkbox" checked /> Keep font classes' uppercase (as in Cinema)</label>
+    <span style="color: var(--lab-muted); font-size: 12px;">Windows fonts · Edge/Chrome · open this file in the app's dev browser</span>
+  </div>
+
+  <p class="lab-warn">
+    <b>How to read it:</b> if a Vietnamese mark looks like a separate backtick above a gap (`đâ\`u`, `lâ\`n`), the font
+    stack fell back mid-word. Right-click that word → <b>Inspect</b> → <b>Computed</b> → <b>Rendered Fonts</b> to see
+    exactly which font(s) were used. A list with more than one font means mixed glyphs.
+  </p>
+
+  <section class="lab-block">
+    <h2>Known-good reference <span style="font-weight:400;color:var(--lab-muted)">— compare the marks against these</span></h2>
+    <div class="lab-ref">
+      <div class="lab-cell"><h3>Times New Roman (serif)</h3><p class="lab-line lab-ref-serif">Chia tay cũng đâu phải là lần đầu mà sao không quên?<br />Ầ Ấ Ẩ Ẫ Ậ Ầ Ế Ễ Ệ Ỗ Ợ Ự</p></div>
+      <div class="lab-cell"><h3>Segoe UI (sans)</h3><p class="lab-line lab-ref-sans">Chia tay cũng đâu phải là lần đầu mà sao không quên?<br />Ầ Ấ Ẩ Ẫ Ậ Ầ Ế Ễ Ệ Ỗ Ợ Ự</p></div>
+    </div>
+  </section>
+
+  <section class="lab-block">
+    <h2>Selectable typefaces <span style="font-weight:400;color:var(--lab-muted)">— Settings → Cinema → Typeface</span></h2>
+    <p class="lab-warn" style="margin:0 0 14px">
+      The bundled families below all contain the Latin, Latin-ext and Vietnamese subsets. Serve the repo root
+      (<code>npx serve . --listen 1431</code> → <code>/scripts/font-lab.html</code>) so the font files are allowed;
+      some browsers block local font files on <code>file://</code>.
+    </p>
+    <div class="lab-grid">
+      <div class="lab-cell"><h3>Auto (layout mix)</h3><p class="lab-line small lc-f-serif">Chia tay cũng đâu phải là lần đầu mà sao không quên?</p><p class="lab-line small lc-f-cond">¿QUÉ TAL? GRÜSSE · KÄSE · PINGÜINO · CAFÉ</p></div>
+      <div class="lab-cell" data-cinema-face="be-vietnam"><h3>Be Vietnam Pro — sans</h3><p class="lab-line small lc-f-serif">Chia tay cũng đâu phải là lần đầu mà sao không quên?</p><p class="lab-line small lc-f-cond">¿QUÉ TAL? GRÜSSE · KÄSE · PINGÜINO · CAFÉ</p></div>
+      <div class="lab-cell" data-cinema-face="playfair"><h3>Playfair Display — serif</h3><p class="lab-line small lc-f-serif">Chia tay cũng đâu phải là lần đầu mà sao không quên?</p><p class="lab-line small lc-f-cond">¿QUÉ TAL? GRÜSSE · KÄSE · PINGÜINO · CAFÉ</p></div>
+      <div class="lab-cell" data-cinema-face="oswald"><h3>Oswald — condensed</h3><p class="lab-line small lc-f-serif">Chia tay cũng đâu phải là lần đầu mà sao không quên?</p><p class="lab-line small lc-f-cond">¿QUÉ TAL? GRÜSSE · KÄSE · PINGÜINO · CAFÉ</p></div>
+      <div class="lab-cell" data-cinema-face="anton"><h3>Anton — display</h3><p class="lab-line small lc-f-serif">Chia tay cũng đâu phải là lần đầu mà sao không quên?</p><p class="lab-line small lc-f-cond">¿QUÉ TAL? GRÜSSE · KÄSE · PINGÜINO · CAFÉ</p></div>
+      <div class="lab-cell" data-cinema-face="roboto-mono"><h3>Roboto Mono</h3><p class="lab-line small lc-f-serif">Chia tay cũng đâu phải là lần đầu mà sao không quên?</p><p class="lab-line small lc-f-cond">¿QUÉ TAL? GRÜSSE · KÄSE · PINGÜINO · CAFÉ</p></div>
+      <div class="lab-cell" data-cinema-face="system-serif"><h3>Times New Roman — system</h3><p class="lab-line small lc-f-serif">Chia tay cũng đâu phải là lần đầu mà sao không quên?</p><p class="lab-line small lc-f-cond">¿QUÉ TAL? GRÜSSE · KÄSE · PINGÜINO · CAFÉ</p></div>
+      <div class="lab-cell" data-cinema-face="system-sans"><h3>Segoe UI — system</h3><p class="lab-line small lc-f-serif">Chia tay cũng đâu phải là lần đầu mà sao không quên?</p><p class="lab-line small lc-f-cond">¿QUÉ TAL? GRÜSSE · KÄSE · PINGÜINO · CAFÉ</p></div>
+    </div>
+  </section>
+
+  <section class="lab-block" data-stack-block>
+    <h2>Condensed <code>lc-f-cond</code></h2>
+    <p class="lab-stack" data-stack></p>
+    <div class="lab-grid">
+      <div class="lab-cell"><h3>Español</h3><p class="lab-line lc-f-cond">¿Qué tal? Mañana el niño pidió una canción con pingüino, café y árbol. ¡Rápido, él dijo!</p></div>
+      <div class="lab-cell"><h3>Deutsch</h3><p class="lab-line lc-f-cond">Grüß Gott! Die Straße ist schön, das Mädchen geht über die Brücke. Größe, Käse, Äpfel, Öl, Übung, Strauß, heißen, Löwe.</p></div>
+      <div class="lab-cell"><h3>Tiếng Việt</h3><p class="lab-line lc-f-cond">Chia tay cũng đâu phải là lần đầu mà sao không quên?</p>
+        <details><summary>Full Vietnamese glyph set</summary><p class="lab-line chars lc-f-cond">à á ả ã ạ ă ằ ắ ẳ ẵ ặ â ầ ấ ẩ ẫ ậ đ è é ẻ ẽ ẹ ê ề ế ể ễ ệ ì í ỉ ĩ ị ò ó ỏ õ ọ ô ồ ố ổ ỗ ộ ơ ờ ớ ở ỡ ợ ù ú ủ ũ ụ ư ừ ứ ử ữ ự ỳ ý ỷ ỹ ỵ<br />À Á Ả Ã Ạ Ă Ằ Ắ Ẳ Ẵ Ặ Â Ầ Ấ Ẩ Ẫ Ậ Đ È É Ẻ Ẽ Ẹ Ê Ề Ế Ể Ễ Ệ Ì Í Ỉ Ĩ Ị Ò Ó Ỏ Õ Ọ Ô Ồ Ố Ổ Ỗ Ộ Ơ Ờ Ớ Ở Ỡ Ợ Ù Ú Ủ Ũ Ụ Ư Ừ Ứ Ử Ữ Ự Ỳ Ý Ỷ Ỹ Ỵ</p></details>
+      </div>
+    </div>
+  </section>
+
+  <section class="lab-block" data-stack-block>
+    <h2>Black <code>lc-f-black</code></h2>
+    <p class="lab-stack" data-stack></p>
+    <div class="lab-grid">
+      <div class="lab-cell"><h3>Español</h3><p class="lab-line lc-f-black">¿Qué tal? Mañana el niño pidió una canción con pingüino, café y árbol. ¡Rápido, él dijo!</p></div>
+      <div class="lab-cell"><h3>Deutsch</h3><p class="lab-line lc-f-black">Grüß Gott! Die Straße ist schön, das Mädchen geht über die Brücke. Größe, Käse, Äpfel, Öl, Übung, Strauß, heißen, Löwe.</p></div>
+      <div class="lab-cell"><h3>Tiếng Việt</h3><p class="lab-line lc-f-black">Chia tay cũng đâu phải là lần đầu mà sao không quên?</p>
+        <details><summary>Full Vietnamese glyph set</summary><p class="lab-line chars lc-f-black">à á ả ã ạ ă ằ ắ ẳ ẵ ặ â ầ ấ ẩ ẫ ậ đ è é ẻ ẽ ẹ ê ề ế ể ễ ệ ì í ỉ ĩ ị ò ó ỏ õ ọ ô ồ ố ổ ỗ ộ ơ ờ ớ ở ỡ ợ ù ú ủ ũ ụ ư ừ ứ ử ữ ự ỳ ý ỷ ỹ ỵ<br />À Á Ả Ã Ạ Ă Ằ Ắ Ẳ Ẵ Ặ Â Ầ Ấ Ẩ Ẫ Ậ Đ È É Ẻ Ẽ Ẹ Ê Ề Ế Ể Ễ Ệ Ì Í Ỉ Ĩ Ị Ò Ó Ỏ Õ Ọ Ô Ồ Ố Ổ Ỗ Ộ Ơ Ờ Ớ Ở Ỡ Ợ Ù Ú Ủ Ũ Ụ Ư Ừ Ứ Ử Ữ Ự Ỳ Ý Ỷ Ỹ Ỵ</p></details>
+      </div>
+    </div>
+  </section>
+
+  <section class="lab-block" data-stack-block>
+    <h2>Impact <code>lc-f-impact</code></h2>
+    <p class="lab-stack" data-stack></p>
+    <div class="lab-grid">
+      <div class="lab-cell"><h3>Español</h3><p class="lab-line lc-f-impact">¿Qué tal? Mañana el niño pidió una canción con pingüino, café y árbol. ¡Rápido, él dijo!</p></div>
+      <div class="lab-cell"><h3>Deutsch</h3><p class="lab-line lc-f-impact">Grüß Gott! Die Straße ist schön, das Mädchen geht über die Brücke. Größe, Käse, Äpfel, Öl, Übung, Strauß, heißen, Löwe.</p></div>
+      <div class="lab-cell"><h3>Tiếng Việt</h3><p class="lab-line lc-f-impact">Chia tay cũng đâu phải là lần đầu mà sao không quên?</p>
+        <details><summary>Full Vietnamese glyph set</summary><p class="lab-line chars lc-f-impact">à á ả ã ạ ă ằ ắ ẳ ẵ ặ â ầ ấ ẩ ẫ ậ đ è é ẻ ẽ ẹ ê ề ế ể ễ ệ ì í ỉ ĩ ị ò ó ỏ õ ọ ô ồ ố ổ ỗ ộ ơ ờ ớ ở ỡ ợ ù ú ủ ũ ụ ư ừ ứ ử ữ ự ỳ ý ỷ ỹ ỵ<br />À Á Ả Ã Ạ Ă Ằ Ắ Ẳ Ẵ Ặ Â Ầ Ấ Ẩ Ẫ Ậ Đ È É Ẻ Ẽ Ẹ Ê Ề Ế Ể Ễ Ệ Ì Í Ỉ Ĩ Ị Ò Ó Ỏ Õ Ọ Ô Ồ Ố Ổ Ỗ Ộ Ơ Ờ Ớ Ở Ỡ Ợ Ù Ú Ủ Ũ Ụ Ư Ừ Ứ Ử Ữ Ự Ỳ Ý Ỷ Ỹ Ỵ</p></details>
+      </div>
+    </div>
+  </section>
+
+  <section class="lab-block" data-stack-block>
+    <h2>Serif <code>lc-f-serif</code> <span style="font-weight:400;color:var(--lab-muted)">— the screenshot case</span></h2>
+    <p class="lab-stack" data-stack></p>
+    <div class="lab-grid">
+      <div class="lab-cell"><h3>Español</h3><p class="lab-line lc-f-serif">¿Qué tal? Mañana el niño pidió una canción con pingüino, café y árbol. ¡Rápido, él dijo!</p></div>
+      <div class="lab-cell"><h3>Deutsch</h3><p class="lab-line lc-f-serif">Grüß Gott! Die Straße ist schön, das Mädchen geht über die Brücke. Größe, Käse, Äpfel, Öl, Übung, Strauß, heißen, Löwe.</p></div>
+      <div class="lab-cell"><h3>Tiếng Việt</h3><p class="lab-line lc-f-serif">Chia tay cũng đâu phải là lần đầu mà sao không quên?</p>
+        <details><summary>Full Vietnamese glyph set</summary><p class="lab-line chars lc-f-serif">à á ả ã ạ ă ằ ắ ẳ ẵ ặ â ầ ấ ẩ ẫ ậ đ è é ẻ ẽ ẹ ê ề ế ể ễ ệ ì í ỉ ĩ ị ò ó ỏ õ ọ ô ồ ố ổ ỗ ộ ơ ờ ớ ở ỡ ợ ù ú ủ ũ ụ ư ừ ứ ử ữ ự ỳ ý ỷ ỹ ỵ<br />À Á Ả Ã Ạ Ă Ằ Ắ Ẳ Ẵ Ặ Â Ầ Ấ Ẩ Ẫ Ậ Đ È É Ẻ Ẽ Ẹ Ê Ề Ế Ể Ễ Ệ Ì Í Ỉ Ĩ Ị Ò Ó Ỏ Õ Ọ Ô Ồ Ố Ổ Ỗ Ộ Ơ Ờ Ớ Ở Ỡ Ợ Ù Ú Ủ Ũ Ụ Ư Ừ Ứ Ử Ữ Ự Ỳ Ý Ỷ Ỹ Ỵ</p></details>
+      </div>
+    </div>
+  </section>
+
+  <section class="lab-block" data-stack-block>
+    <h2>Mono <code>lc-f-mono</code></h2>
+    <p class="lab-stack" data-stack></p>
+    <div class="lab-grid">
+      <div class="lab-cell"><h3>Español</h3><p class="lab-line lc-f-mono">¿Qué tal? Mañana el niño pidió una canción con pingüino, café y árbol. ¡Rápido, él dijo!</p></div>
+      <div class="lab-cell"><h3>Deutsch</h3><p class="lab-line lc-f-mono">Grüß Gott! Die Straße ist schön, das Mädchen geht über die Brücke. Größe, Käse, Äpfel, Öl, Übung, Strauß, heißen, Löwe.</p></div>
+      <div class="lab-cell"><h3>Tiếng Việt</h3><p class="lab-line lc-f-mono">Chia tay cũng đâu phải là lần đầu mà sao không quên?</p>
+        <details><summary>Full Vietnamese glyph set</summary><p class="lab-line chars lc-f-mono">à á ả ã ạ ă ằ ắ ẳ ẵ ặ â ầ ấ ẩ ẫ ậ đ è é ẻ ẽ ẹ ê ề ế ể ễ ệ ì í ỉ ĩ ị ò ó ỏ õ ọ ô ồ ố ổ ỗ ộ ơ ờ ớ ở ỡ ợ ù ú ủ ũ ụ ư ừ ứ ử ữ ự ỳ ý ỷ ỹ ỵ<br />À Á Ả Ã Ạ Ă Ằ Ắ Ẳ Ẵ Ặ Â Ầ Ấ Ẩ Ẫ Ậ Đ È É Ẻ Ẽ Ẹ Ê Ề Ế Ể Ễ Ệ Ì Í Ỉ Ĩ Ị Ò Ó Ỏ Õ Ọ Ô Ồ Ố Ổ Ỗ Ộ Ơ Ờ Ớ Ở Ỡ Ợ Ù Ú Ủ Ũ Ụ Ư Ừ Ứ Ử Ữ Ự Ỳ Ý Ỷ Ỹ Ỵ</p></details>
+      </div>
+    </div>
+  </section>
+
+  <section class="lab-block">
+    <h2>HUD / secondary fonts</h2>
+    <p class="lab-stack">lc-font-serif · lc-font-mono · lc-clock · lc-idle-day · lc-idle-date · lc-adlib · lc-song</p>
+    <div class="lab-grid">
+      <div class="lab-cell"><h3>HUD serif / mono</h3><p class="lab-line small lc-font-serif">Chia tay cũng đâu phải là lần đầu — Grüße, pingüino, café.</p><p class="lab-line small lc-font-mono">CHIA TAY CŨNG ĐÂU PHẢI LÀ LẦN ĐẦU — GRÜSSE, PINGÜINO, CAFÉ.</p></div>
+      <div class="lab-cell"><h3>Clock / idle / adlib</h3><div class="lab-secondary"><span class="lc-clock">12:34</span><div class="lc-idle-clock"><span class="lc-idle-day">Thứ Hai</span> <span class="lc-idle-date">14 THÁNG 12</span></div><div class="lc-adlib">(oh-ooh, mmm)</div></div></div>
+      <div class="lab-cell"><h3>Song card</h3><div class="lab-secondary"><div class="lc-song"><div class="lc-meta"><div class="lc-title">Chia tay cũng đâu phải là lần đầu</div><div class="lc-artist">Grüße · pingüino · café</div></div></div></div></div>
+    </div>
+  </section>
+
+  <p class="lab-foot">
+    The font stacks are read live from the app's CSS. If a class shows more than one glyph style in the same word, it is
+    mixing fonts via fallback. The app also applies <code>-webkit-text-stroke</code>, glow and italic/caps, which can make
+    fallback marks look worse; test with the app's own settings too.
+  </p>
+
+  <script>
+    const size = document.getElementById("lab-size");
+    const sizeOut = document.getElementById("lab-size-out");
+    size.addEventListener("input", () => {
+      document.documentElement.style.setProperty("--lab-size", size.value + "px");
+      sizeOut.textContent = size.value + " px";
+    });
+    document.getElementById("lab-light").addEventListener("change", (e) => {
+      document.body.classList.toggle("lab-light", e.target.checked);
+    });
+    document.getElementById("lab-uppercase").addEventListener("change", (e) => {
+      document.body.classList.toggle("lab-no-caps", !e.target.checked);
+      let style = document.getElementById("lab-no-caps-style");
+      if (!style) {
+        style = document.createElement("style");
+        style.id = "lab-no-caps-style";
+        style.textContent = ".lab-no-caps .lc-f-cond, .lab-no-caps .lc-f-impact, .lab-no-caps .lc-f-mono { text-transform: none !important; }";
+        document.head.appendChild(style);
+      }
+    });
+    // Show the real resolved stack for each block (first block only shows the
+    // sample class, so read the computed family from the primary sample).
+    for (const block of document.querySelectorAll("[data-stack-block]")) {
+      const sample = block.querySelector(".lab-line");
+      const target = block.querySelector("[data-stack]");
+      if (sample && target) target.textContent = getComputedStyle(sample).fontFamily;
+    }
+    const ref = document.querySelector(".lab-ref-serif");
+    if (ref) {
+      const foot = document.querySelector(".lab-foot");
+      foot.insertAdjacentHTML("beforebegin", `<p class="lab-foot">Reference stack: <code>${getComputedStyle(ref).fontFamily}</code></p>`);
+    }
+  </script>
+</body>
+</html>

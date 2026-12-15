@@ -542,12 +542,65 @@ async openFolder(path) {
     if (window.__TAURI__) return invoke("spotify_cover_palette", { url });
     return null;
   },
+  async mediaNowPlaying(sessionId, knownArtKey) {
+    if (window.__TAURI__) {
+      return invoke("media_now_playing", {
+        sessionId: sessionId || null,
+        knownArtKey: knownArtKey || null,
+      });
+    }
+    return null;
+  },
+  async mediaSessions() {
+    if (window.__TAURI__) return invoke("media_sessions");
+    return [];
+  },
+  async mediaCoverLookup(title, artist, durationMs) {
+    if (window.__TAURI__) return invoke("media_cover_lookup", { title, artist, durationMs });
+    return null;
+  },
+  async cinemaAudioStart() {
+    if (window.__TAURI__) return invoke("cinema_audio_start");
+    return null;
+  },
+  async cinemaAudioStop() {
+    if (window.__TAURI__) return invoke("cinema_audio_stop");
+    return null;
+  },
   async lyricsGet(title, artist, album, durationMs) {
     if (window.__TAURI__) return invoke("lyrics_get", { title, artist, album, durationMs });
     return null;
   },
+  async moodLookup(title, artist, durationMs) {
+    if (window.__TAURI__) return invoke("mood_lookup", { title, artist, durationMs });
+    return null;
+  },
+  async setLastfmKey(key) {
+    if (window.__TAURI__) return invoke("set_lastfm_key", { key });
+    return null;
+  },
+  async lastfmKeyStatus() {
+    if (window.__TAURI__) return invoke("lastfm_key_status");
+    return false;
+  },
+  async clearLastfmKey() {
+    if (window.__TAURI__) return invoke("clear_lastfm_key");
+    return null;
+  },
+  async lyricsImportLocal(title, artist, album, durationMs) {
+    if (window.__TAURI__) return invoke("lyrics_import_local", { title, artist, album, durationMs });
+    return null;
+  },
+  async lyricsLocalRemove(title, artist, album, durationMs) {
+    if (window.__TAURI__) return invoke("lyrics_local_remove", { title, artist, album, durationMs });
+    return null;
+  },
   async lyricsDetect(text) {
     if (window.__TAURI__) return invoke("lyrics_detect", { text });
+    return null;
+  },
+  async lyricsRomanize(lines, lang) {
+    if (window.__TAURI__) return invoke("lyrics_romanize", { lines, lang });
     return null;
   },
   async lyricsTranslate(lines, source, targets, allowDeeplFallback) {
@@ -1576,6 +1629,11 @@ function appContext() {
     renderLyrics: (container, comp) => renderLyricsBody(comp, container),
     spotifyLyricsComp,
     spotifyAppSettings,
+    lyricalCinemaSettings,
+    invalidateLyricsCaches: () => {
+      lyricsRomanizationCache.clear();
+      lyricsTranslationCache.clear();
+    },
     openSettings: (tab) => {
       settingsEl.classList.remove("hidden");
       activateTab(tab || "grid");
@@ -1642,6 +1700,30 @@ function spotifyAppSettings() {
   return s;
 }
 
+function lyricalCinemaSettings() {
+  if (!state.apps || typeof state.apps !== "object") state.apps = {};
+  if (!state.apps.lyricalCinema || typeof state.apps.lyricalCinema !== "object") {
+    state.apps.lyricalCinema = {};
+  }
+  const app = state.apps.lyricalCinema;
+  if (!app.settings || typeof app.settings !== "object") app.settings = {};
+  const s = app.settings;
+  const appDef = window.LostBoardApps && window.LostBoardApps.lyricalCinema;
+  // One source of truth: the app owns the defaults and validation.
+  const defaults = (appDef && appDef.defaults) || {};
+  for (const [k, v] of Object.entries(defaults)) {
+    if (s[k] === undefined) s[k] = v;
+  }
+  if (appDef && typeof appDef.normalizeSettings === "function") {
+    if (appDef.normalizeSettings(s)) {
+      try {
+        saveState();
+      } catch {}
+    }
+  }
+  return s;
+}
+
 function applySpotifyAppSettings() {
   const s = spotifyAppSettings();
   if (!appViewEl) return;
@@ -1699,8 +1781,10 @@ function showSlot(n) {
       console.error(`Failed to unmount app "${mounted}"`, e);
     }
   }
+  delete appViewEl.__appHandle;
   clearBodyTimers(appViewEl);
   tabs.active = slot.slot;
+  document.documentElement.dataset.app = slot.app || "";
   if (slot.app === "board") {
     delete appViewEl.dataset.appId;
     appViewEl.innerHTML = "";
@@ -1720,7 +1804,7 @@ function showSlot(n) {
     appViewEl.dataset.appId = slot.app;
     document.documentElement.dataset.view = "app";
     try {
-      APPS[slot.app].mount?.(appViewEl, appContext());
+      appViewEl.__appHandle = APPS[slot.app].mount?.(appViewEl, appContext()) || null;
     } catch (e) {
       console.error(`Failed to mount app "${slot.app}"`, e);
       appViewEl.innerHTML = `<div class="app-view-empty">This app could not start.</div>`;
@@ -2065,6 +2149,8 @@ function vocabConfig() {
 // ---------------------------------------------------------------------------
 // Translation results keyed by `${trackKey}|${source}|${targets}` (in-memory).
 const lyricsTranslationCache = new Map();
+// Local Japanese/Korean romanization keyed by `${trackKey}|${lang}` (in-memory).
+const lyricsRomanizationCache = new Map();
 
 async function renderLyricsBody(c, body) {
   const data = c.data || (c.data = {});
@@ -2111,6 +2197,13 @@ async function renderLyricsBody(c, body) {
   let translations = null; // { lang: [line, ...] } aligned to the current lines
   let translating = false;
   let transError = "";
+  // Local Japanese/Korean romanization of the current lines. `plainRom` is
+  // aligned to `plainLines`; synced lines carry their own `rom`.
+  let romanize = data.romanize !== false;
+  let plainRom = null;
+  let romanLang = "";
+  let romanVersion = 0;
+  let romanToken = 0;
 
   body.innerHTML = `
     <div class="lyr-wrap">
@@ -2120,6 +2213,7 @@ async function renderLyricsBody(c, body) {
           <button class="btn ghost lyr-nudge" data-d="-100" title="Lyrics 0.1s earlier">−</button>
           <span class="lyr-off" title="Per-track lyric offset">0.0s</span>
           <button class="btn ghost lyr-nudge" data-d="100" title="Lyrics 0.1s later">+</button>
+          <button class="btn ghost lyr-rom" title="Romanize Japanese/Korean lyrics" aria-label="Toggle romanization" aria-pressed="true">RO</button>
           <button class="btn ghost lyr-retry" title="Retry translation with opencode" ${state.lyricsTranslate ? "" : "hidden"} disabled>Retry</button>
           <button class="btn ghost lyr-mode" title="Toggle full lyrics">Full</button>
         </span>
@@ -2131,6 +2225,7 @@ async function renderLyricsBody(c, body) {
   const trackEl = body.querySelector(".lyr-track");
   const modeBtn = body.querySelector(".lyr-mode");
   const retryBtn = body.querySelector(".lyr-retry");
+  const romBtn = body.querySelector(".lyr-rom");
   const offEl = body.querySelector(".lyr-off");
   const transEl = body.querySelector(".lyr-trans");
   const linesEl = body.querySelector(".lyr-lines");
@@ -2212,6 +2307,83 @@ async function renderLyricsBody(c, body) {
       ? `<div class="lyr-tr lyr-tr-b">${escapeHtml(line.alt)}</div>`
       : "";
 
+  const currentLines = () => (synced.length ? synced.map((l) => l.text) : plainLines);
+
+  // Native line when romanization is off or unavailable, romaji/romaja when on.
+  const lineText = (i, line) => {
+    if (romanize && line && line.rom) return line.rom;
+    return line ? line.text || "" : "";
+  };
+  const viewLineText = (i) => {
+    if (synced.length) return lineText(i, synced[i]);
+    if (romanize && plainRom && plainRom[i]) return plainRom[i];
+    return plainLines[i] || "";
+  };
+
+  const updateRomBtn = () => {
+    romBtn.hidden = !romanLang;
+    romBtn.classList.toggle("is-on", romanize);
+    romBtn.setAttribute("aria-pressed", romanize ? "true" : "false");
+    romBtn.title = romanize
+      ? "Romanization on — show romaji/romaja"
+      : "Romanization off — show native Japanese/Korean lyrics";
+  };
+
+  const resolveRomanLang = async (text) => {
+    const direct = LyricsUtil.romanizableLang(text, "");
+    if (direct) return direct;
+    // Scriptless kanji-only Japanese still benefits from romanization. Detection
+    // is local and cheap; unsupported results simply leave the text native.
+    try {
+      const det = await native.lyricsDetect(text);
+      const lang = det && String(det.lang || "").toLowerCase();
+      if (lang === "ja" || lang === "ko") return lang;
+    } catch {
+      /* detection optional */
+    }
+    return "";
+  };
+
+  const startRomanize = async (lines, key) => {
+    const my = ++romanToken;
+    const text = lines.join("\n");
+    let lang = romanLang || (await resolveRomanLang(text));
+    if (my !== romanToken || key !== trackKey || !body.isConnected) return;
+    romanLang = lang;
+    updateRomBtn();
+    if (!lang || !romanize) return;
+    const content = LyricsUtil.linesKey ? LyricsUtil.linesKey(lines) : String(lines.length);
+    const cacheKey = `${key}|${lang}|${content}`;
+    let arr = lyricsRomanizationCache.get(cacheKey);
+    if (arr && arr.length !== lines.length) {
+      lyricsRomanizationCache.delete(cacheKey);
+      arr = null;
+    }
+    if (!arr) {
+      try {
+        arr = await native.lyricsRomanize(lines, lang);
+      } catch {
+        arr = null;
+      }
+      if (my !== romanToken || key !== trackKey || !body.isConnected) return;
+      if (Array.isArray(arr) && arr.length === lines.length) {
+        if (lyricsRomanizationCache.size > 200) lyricsRomanizationCache.clear();
+        lyricsRomanizationCache.set(cacheKey, arr);
+      } else arr = null;
+    }
+    if (!arr) return;
+    if (synced.length) {
+      synced.forEach((line, i) => {
+        if (line && arr[i] && arr[i].trim()) line.rom = arr[i];
+      });
+    } else {
+      plainRom = arr;
+    }
+    romanVersion++;
+    fullRenderKey = "";
+    renderLines();
+  };
+
   const focusClass = (i) => (i === currentIdx ? "cur" : i < currentIdx ? "prev" : "next");
 
   const updateFocusNode = (node, i) => {
@@ -2221,7 +2393,7 @@ async function renderLyricsBody(c, body) {
     node.classList.toggle("next", cls === "next");
     node.dataset.i = String(i);
     const line = synced[i];
-    const content = `${escapeHtml(line.text)}${altHtml(line)}${i === currentIdx ? trHtml(i, false) : ""}`;
+    const content = `${escapeHtml(lineText(i, line))}${altHtml(line)}${i === currentIdx ? trHtml(i, false) : ""}`;
     if (node.__content !== content) {
       node.innerHTML = content;
       node.__content = content;
@@ -2342,9 +2514,11 @@ async function renderLyricsBody(c, body) {
     if (effectiveFull) {
       focusNodes.clear();
       focusTrackKey = "";
-      const key = `${trackKey}|${synced.length}|${full ? "f" : "p"}|${translations ? "tr" : ""}`;
+      const key = `${trackKey}|${synced.length}|${full ? "f" : "p"}|${translations ? "tr" : ""}|${romanize ? "ro" : "na"}|${romanVersion}`;
       if (fullRenderKey !== key) {
-        const lines = synced.length ? synced.map((l) => l.text) : plainLines;
+        const lines = synced.length
+          ? synced.map((l, i) => lineText(i, l))
+          : plainLines.map((_, i) => viewLineText(i));
         linesEl.innerHTML = lines
           .map(
             (text, i) =>
@@ -2439,14 +2613,25 @@ async function renderLyricsBody(c, body) {
   };
 
   const translateLines = async (lines, source, targets, key, opts = {}) => {
-    const cacheKey = `${key}|${source}|${targets.join(",")}`;
+    const content = LyricsUtil.linesKey ? LyricsUtil.linesKey(lines) : String(lines.length);
+    const cacheKey = `${key}|${source}|${targets.join(",")}|${content}`;
     if (!opts.force && lyricsTranslationCache.has(cacheKey)) {
-      translations = lyricsTranslationCache.get(cacheKey);
-      fullRenderKey = "";
-      renderLines();
-      clearTranslationError();
-      showTransStatus("");
-      return;
+      const cached = lyricsTranslationCache.get(cacheKey);
+      if (cached) {
+        const lengthsOk = targets.every((t) => {
+          const arr = cached[t];
+          return !arr || arr.length === lines.length;
+        });
+        if (lengthsOk) {
+          translations = cached;
+          fullRenderKey = "";
+          renderLines();
+          clearTranslationError();
+          showTransStatus("");
+          return;
+        }
+      }
+      lyricsTranslationCache.delete(cacheKey);
     }
     if (translating) return;
     translating = true;
@@ -2460,6 +2645,7 @@ async function renderLyricsBody(c, body) {
         showTranslationError("Translation unavailable");
         return;
       }
+      if (lyricsTranslationCache.size > 100) lyricsTranslationCache.clear();
       lyricsTranslationCache.set(cacheKey, res.translations);
       translations = res.translations;
       fullRenderKey = "";
@@ -2529,6 +2715,10 @@ async function renderLyricsBody(c, body) {
     currentIdx = -1;
     follow = true;
     translations = null;
+    plainRom = null;
+    romanLang = "";
+    romanToken++;
+    updateRomBtn();
     clearTranslationError();
     showTransStatus("");
     status = "loading";
@@ -2544,12 +2734,17 @@ async function renderLyricsBody(c, body) {
         renderLines();
         return;
       }
-      synced = Array.isArray(res.synced) ? res.synced : [];
+      // Timestamped blank lines drive Cinema's designed breaks; the shared
+      // lyric views keep only real lines so blank rows/slots do not appear.
+      synced = Array.isArray(res.synced)
+        ? res.synced.filter((l) => l && typeof l.text === "string" && l.text.trim())
+        : [];
       plainLines = typeof res.plain === "string" ? LyricsUtil.parsePlain(res.plain) : [];
       instrumental = res.instrumental === true;
       status = "ready";
       renderLines();
       updateCurrent();
+      void startRomanize(currentLines(), key);
       void startTranslation(track, key);
     } catch {
       if (my !== token || !body.isConnected) return;
@@ -2577,6 +2772,10 @@ async function renderLyricsBody(c, body) {
       currentTrack = null;
       trackOffset = 0;
       translations = null;
+      plainRom = null;
+      romanLang = "";
+      romanToken++;
+      updateRomBtn();
       clearTranslationError();
       showTransStatus("");
       updateOffsetLabel();
@@ -2601,6 +2800,19 @@ async function renderLyricsBody(c, body) {
     const key = LyricsUtil.trackKey(currentTrack);
     retryBtn.disabled = true;
     void startTranslation(currentTrack, key, { opencodeOnly: true, force: true });
+  });
+  romBtn.addEventListener("click", () => {
+    if (!romanLang) return;
+    romanize = !romanize;
+    data.romanize = romanize;
+    saveState();
+    updateRomBtn();
+    if (romanize && !(synced.some((l) => l && l.rom) || (plainRom && plainRom.length))) {
+      void startRomanize(currentLines(), trackKey);
+      return;
+    }
+    fullRenderKey = "";
+    renderLines();
   });
   body.querySelectorAll(".lyr-nudge").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -2629,6 +2841,7 @@ async function renderLyricsBody(c, body) {
   subscribePlayback(body, onTrack, { fast: true });
   const t = setInterval(updateCurrent, 400);
   addTimer(body, t);
+  updateRomBtn();
   setTrackLabel(null);
   emptyMsg("Waiting for Spotify…");
 }
@@ -4100,7 +4313,11 @@ function focusTile(id) {
 const settingsEl = document.getElementById("settings");
 const settingsPanel = document.querySelector(".settings-panel");
 
-document.getElementById("btn-settings").addEventListener("click", () => settingsEl.classList.remove("hidden"));
+document.getElementById("btn-settings").addEventListener("click", () => {
+  settingsEl.classList.remove("hidden");
+  const tabs = viewTabsConfig();
+  if (tabs.slots[(tabs.active || 1) - 1]?.app === "lyricalCinema") activateTab("cinema");
+});
 document.getElementById("btn-settings-close").addEventListener("click", () => settingsEl.classList.add("hidden"));
 
 // Fullscreen toggle (button + F11). Uses the window API when in Tauri.
@@ -4214,6 +4431,7 @@ function activateTab(tabName) {
   if (tabName === "frame") renderFrameSettings();
   if (tabName === "spotify") renderSpotifySettings();
   if (tabName === "lyrics") renderLyricsSettings();
+  if (tabName === "cinema") renderCinemaSettings();
   if (tabName === "projects") renderProjectsSettings();
   if (tabName === "config") renderConfigSettings();
   if (tabName === "backup") renderBackupSettings();
@@ -7359,8 +7577,9 @@ function renderLyricsSettings() {
         ioStatus.textContent = "cancelled";
         return;
       }
-      // Drop the in-memory cache so the imported disk entries are used.
+      // Drop the in-memory caches so the imported disk entries are used.
       lyricsTranslationCache.clear();
+      lyricsRomanizationCache.clear();
       ioStatus.textContent = `added ${n} new entries (existing kept)`;
       render();
     } catch (e) {
@@ -7436,6 +7655,7 @@ function renderLyricsSettings() {
       /* best effort */
     }
     lyricsTranslationCache.clear();
+    lyricsRomanizationCache.clear();
     render();
     renderLyricsSettings();
   });
@@ -9171,6 +9391,403 @@ function setSlotApp(slotNumber, appId) {
   if (tabs.active === slot.slot) showSlot(slot.app ? slot.slot : 1);
   else renderAppBar();
   renderTabsSettings();
+}
+
+let cinemaSettingsRenderToken = 0;
+let cinemaSettingsSaveTimer = 0;
+
+function renderCinemaSettings() {
+  const panel = document.getElementById("cinema-list");
+  if (!panel) return;
+  const renderToken = ++cinemaSettingsRenderToken;
+  clearTimeout(cinemaSettingsSaveTimer);
+  const s = lyricalCinemaSettings();
+  const v = (value) => escapeHtml(String(value));
+  const core = window.LyricsCinemaCore || { layouts: ["flow", "stack", "hero"], transitions: ["fade", "rise", "wipe", "pop", "slam"] };
+  const refresh = (forceRemount) => {
+    if (renderToken !== cinemaSettingsRenderToken) return;
+    const tabs = viewTabsConfig();
+    if (tabs.slots[tabs.active - 1]?.app !== "lyricalCinema") return;
+    const handle = appViewEl && appViewEl.__appHandle;
+    if (!forceRemount && handle && typeof handle.setSettings === "function") handle.setSettings();
+    else showSlot(tabs.active);
+  };
+  const markCustom = () => {
+    if (s.preset === "custom") return;
+    s.preset = "custom";
+    const preset = panel.querySelector("#lc-preset");
+    if (preset) preset.value = "custom";
+  };
+  const scheduleSave = () => {
+    markCustom();
+    clearTimeout(cinemaSettingsSaveTimer);
+    cinemaSettingsSaveTimer = setTimeout(() => {
+      if (renderToken === cinemaSettingsRenderToken) saveState();
+    }, 300);
+  };
+
+  panel.innerHTML = "";
+  const heading = document.createElement("h3");
+  heading.textContent = "LyricalCinema app";
+  panel.appendChild(heading);
+
+  const hint = document.createElement("div");
+  hint.className = "item-row";
+  hint.innerHTML = `<span class="muted">Assign it to a tab slot under <b>Grid → App tabs</b>, then switch with Ctrl+1..9. It follows any Windows player via SMTC.</span>`;
+  panel.appendChild(hint);
+
+  const PRESETS = {
+    custom: {},
+    minimal: { transition: "smooth", layout: "flow", chaos: 0, reactivity: 30, carry: true, background: "solid" },
+    calm: { transition: "smooth", layout: "auto", chaos: 10, reactivity: 45, carry: true },
+    balanced: { transition: "mixed", layout: "auto", chaos: 35, reactivity: 60, carry: true },
+    hype: { transition: "energetic", layout: "auto", chaos: 60, reactivity: 100, carry: true },
+    chaos: { transition: "mixed", layout: "auto", chaos: 100, reactivity: 90, carry: true },
+  };
+  const presetRow = document.createElement("div");
+  presetRow.className = "item-row";
+  presetRow.innerHTML = `
+    <label>Preset
+      <select id="lc-preset">
+        ${Object.keys(PRESETS)
+          .map((x) => `<option value="${x}" ${s.preset === x ? "selected" : ""}>${x}</option>`)
+          .join("")}
+      </select>
+    </label>
+    <label>Chaos <input id="lc-chaos" type="range" min="0" max="100" step="5" value="${v(s.chaos)}" /> <span class="muted" id="lc-chaos-val">${v(s.chaos)}</span></label>
+    <label>Camera amount <input id="lc-camamount" type="range" min="0" max="100" step="5" value="${v(s.cameraAmount)}" /> <span class="muted" id="lc-camamount-val">${v(s.cameraAmount)}</span></label>
+    <label><input id="lc-choreo" type="checkbox" class="switch" ${s.choreo ? "checked" : ""} /> Section choreography</label>
+    <label><input id="lc-mood" type="checkbox" class="switch" ${s.mood ? "checked" : ""} /> Section mood</label>`;
+  panel.appendChild(presetRow);
+  presetRow.querySelector("#lc-preset").addEventListener("change", (e) => {
+    const name = e.target.value;
+    s.preset = name;
+    Object.assign(s, PRESETS[name] || {});
+    saveState();
+    refresh();
+    renderCinemaSettings();
+  });
+  const chaosInput = presetRow.querySelector("#lc-chaos");
+  const chaosVal = presetRow.querySelector("#lc-chaos-val");
+  chaosInput.addEventListener("input", (e) => {
+    s.chaos = Number(e.target.value);
+    chaosVal.textContent = String(s.chaos);
+    scheduleSave();
+  });
+  chaosInput.addEventListener("change", () => refresh());
+  presetRow.querySelector("#lc-mood").addEventListener("change", (e) => {
+    s.mood = e.target.checked;
+    markCustom();
+    saveState();
+    refresh();
+  });
+  presetRow.querySelector("#lc-choreo").addEventListener("change", (e) => {
+    s.choreo = e.target.checked;
+    markCustom();
+    saveState();
+    refresh();
+  });
+  const camAmount = presetRow.querySelector("#lc-camamount");
+  const camAmountVal = presetRow.querySelector("#lc-camamount-val");
+  camAmount.addEventListener("input", (e) => {
+    s.cameraAmount = Number(e.target.value);
+    camAmountVal.textContent = String(s.cameraAmount);
+    scheduleSave();
+  });
+  camAmount.addEventListener("change", () => refresh());
+
+  const moodRow = document.createElement("div");
+  moodRow.className = "item-row";
+  moodRow.innerHTML = `
+    <label>Last.fm key <input id="lc-lfmkey" type="password" placeholder="API key (optional, stored in the OS secret store)" /></label>
+    <button class="btn ghost" id="lc-lfm-save">Save</button>
+    <button class="btn ghost" id="lc-lfm-clear">Clear</button>
+    <span class="muted" id="lc-lfm-status">Last.fm not configured</span>
+    <span class="muted">Deezer tempo/loudness needs no key.</span>`;
+  panel.appendChild(moodRow);
+  const lfmStatus = moodRow.querySelector("#lc-lfm-status");
+  const lfmRefresh = async () => {
+    let has = false;
+    try {
+      has = await native.lastfmKeyStatus();
+    } catch {
+      has = false;
+    }
+    if (renderToken !== cinemaSettingsRenderToken || !panel.isConnected) return;
+    lfmStatus.textContent = has ? "Last.fm connected" : "Last.fm not configured";
+  };
+  void lfmRefresh();
+  moodRow.querySelector("#lc-lfm-save").addEventListener("click", async () => {
+    const input = moodRow.querySelector("#lc-lfmkey");
+    const key = String(input.value || "").trim();
+    if (!key) return;
+    try {
+      await native.setLastfmKey(key);
+      input.value = "";
+      void lfmRefresh();
+    } catch {}
+  });
+  moodRow.querySelector("#lc-lfm-clear").addEventListener("click", async () => {
+    try {
+      await native.clearLastfmKey();
+      void lfmRefresh();
+    } catch {}
+  });
+
+  const style = document.createElement("div");
+  style.className = "item-row";
+  style.innerHTML = `
+    <label>Layout
+      <select id="lc-layout">
+        <option value="auto" ${s.layout === "auto" ? "selected" : ""}>Auto</option>
+        <option value="classic" ${s.layout === "classic" ? "selected" : ""}>Classic (random)</option>
+        ${core.layouts.map((x) => `<option value="${x}" ${s.layout === x ? "selected" : ""}>${x}</option>`).join("")}
+      </select>
+    </label>
+    <label>Transition
+      <select id="lc-transition">
+        <option value="mixed" ${s.transition === "mixed" ? "selected" : ""}>Mixed</option>
+        ${(core.transitionGroups || [])
+          .filter((x) => x !== "mixed")
+          .map((x) => `<option value="${x}" ${s.transition === x ? "selected" : ""}>${x}</option>`)
+          .join("")}
+        ${core.transitions.map((x) => `<option value="${x}" ${s.transition === x ? "selected" : ""}>${x}</option>`).join("")}
+      </select>
+    </label>
+    <label>Camera
+      <select id="lc-camera">
+        <option value="off" ${s.camera === "off" ? "selected" : ""}>Off</option>
+        <option value="auto" ${s.camera === "auto" ? "selected" : ""}>Auto</option>
+        <option value="drift" ${s.camera === "drift" ? "selected" : ""}>Slow drift</option>
+        <option value="subtle" ${s.camera === "subtle" ? "selected" : ""}>Subtle</option>
+        <option value="follow" ${s.camera === "follow" ? "selected" : ""}>Follow</option>
+        <option value="stream" ${s.camera === "stream" ? "selected" : ""}>Stream</option>
+        <option value="vertical" ${s.camera === "vertical" ? "selected" : ""}>Vertical feed</option>
+      </select>
+    </label>
+    <label>Typeface
+      <select id="lc-typeface">
+        <option value="auto" ${s.typeface === "auto" ? "selected" : ""}>Auto (layout mix)</option>
+        <option value="be-vietnam" ${s.typeface === "be-vietnam" ? "selected" : ""}>Be Vietnam Pro — sans</option>
+        <option value="playfair" ${s.typeface === "playfair" ? "selected" : ""}>Playfair Display — serif</option>
+        <option value="oswald" ${s.typeface === "oswald" ? "selected" : ""}>Oswald — condensed</option>
+        <option value="anton" ${s.typeface === "anton" ? "selected" : ""}>Anton — display</option>
+        <option value="roboto-mono" ${s.typeface === "roboto-mono" ? "selected" : ""}>Roboto Mono — mono</option>
+        <option value="system-serif" ${s.typeface === "system-serif" ? "selected" : ""}>Times New Roman — system serif</option>
+        <option value="system-sans" ${s.typeface === "system-sans" ? "selected" : ""}>Segoe UI — system sans</option>
+        <option value="system-mono" ${s.typeface === "system-mono" ? "selected" : ""}>Consolas — system mono</option>
+      </select>
+    </label>`;
+  panel.appendChild(style);
+
+  const feel = document.createElement("div");
+  feel.className = "item-row";
+  feel.innerHTML = `
+    <label>Intensity <input id="lc-intensity" type="range" min="0" max="100" step="5" value="${v(s.intensity)}" /> <span class="muted" id="lc-intensity-val">${v(s.intensity)}</span></label>
+    <label>Audio react <input id="lc-reactivity" type="range" min="0" max="100" step="5" value="${v(s.reactivity)}" /> <span class="muted" id="lc-reactivity-val">${v(s.reactivity)}</span></label>
+    <label>Dim <input id="lc-dim" type="range" min="0" max="100" step="5" value="${v(s.dim)}" /> <span class="muted" id="lc-dim-val">${v(s.dim)}%</span></label>
+    <label><input id="lc-word" type="checkbox" class="switch" ${s.wordSync ? "checked" : ""} /> Word-by-word</label>
+    <label><input id="lc-glow" type="checkbox" class="switch" ${s.glow ? "checked" : ""} /> Glow</label>
+    <label><input id="lc-flashes" type="checkbox" class="switch" ${s.flashes ? "checked" : ""} /> Flashes</label>`;
+  panel.appendChild(feel);
+
+  const colour = document.createElement("div");
+  colour.className = "item-row";
+  colour.innerHTML = `
+    <label><input id="lc-autoaccent" type="checkbox" class="switch" ${s.autoAccent ? "checked" : ""} /> Album-art colour</label>
+    <label>Accent <input id="lc-accent" type="color" value="${escapeHtml(s.accent || "#ff4d6e")}" /></label>
+    <label>Background
+      <select id="lc-background">
+        <option value="art" ${s.background === "art" ? "selected" : ""}>Blurred cover</option>
+        <option value="gradient" ${s.background === "gradient" ? "selected" : ""}>Gradient</option>
+        <option value="solid" ${s.background === "solid" ? "selected" : ""}>Solid</option>
+        <option value="color" ${s.background === "color" ? "selected" : ""}>Tinted</option>
+        <option value="anim" ${s.background === "anim" ? "selected" : ""}>Animated</option>
+        <option value="drift" ${s.background === "drift" ? "selected" : ""}>Drifting art</option>
+      </select>
+    </label>
+    <label>Background colour <input id="lc-bgcolor" type="color" value="${escapeHtml(s.bgColor || "#0f0f14")}" /></label>
+    <label><input id="lc-invert" type="checkbox" class="switch" ${s.invert ? "checked" : ""} /> Invert background</label>`;
+  panel.appendChild(colour);
+
+  const info = document.createElement("div");
+  info.className = "item-row";
+  info.innerHTML = `
+    <label><input id="lc-info" type="checkbox" class="switch" ${s.showInfo ? "checked" : ""} /> Now-playing card</label>
+    <label><input id="lc-clock" type="checkbox" class="switch" ${s.idleClock ? "checked" : ""} /> Clock when idle/paused</label>
+    <label><input id="lc-clock24" type="checkbox" class="switch" ${s.clock24 ? "checked" : ""} /> 24-hour clock</label>
+    <label>Paused
+      <select id="lc-pause">
+        <option value="dim" ${s.pauseMode === "dim" ? "selected" : ""}>Dim</option>
+        <option value="clock" ${s.pauseMode === "clock" ? "selected" : ""}>Show clock</option>
+      </select>
+    </label>`;
+  panel.appendChild(info);
+
+  const layoutScale = document.createElement("div");
+  layoutScale.className = "item-row";
+  layoutScale.innerHTML = `
+    <label>HUD size <input id="lc-infosize" type="range" min="60" max="160" step="5" value="${v(s.infoSize)}" /> <span class="muted">${v(s.infoSize)}%</span></label>
+    <label>HUD lift <input id="lc-hudlift" type="range" min="0" max="20" step="1" value="${v(s.hudLift)}" /> <span class="muted">${v(s.hudLift)}%</span></label>
+    <label>Clock size <input id="lc-clocksize" type="range" min="50" max="180" step="5" value="${v(s.clockSize)}" /> <span class="muted">${v(s.clockSize)}%</span></label>`;
+  panel.appendChild(layoutScale);
+  const bindRange = (id, key, fmt) => {
+    const el = layoutScale.querySelector(id);
+    el.addEventListener("input", (e) => {
+      s[key] = Number(e.target.value);
+      const label = el.parentElement.querySelector(".muted");
+      if (label) label.textContent = fmt ? fmt(s[key]) : String(s[key]);
+      scheduleSave();
+    });
+    el.addEventListener("change", () => refresh());
+  };
+  bindRange("#lc-infosize", "infoSize", (v) => `${v}%`);
+  bindRange("#lc-hudlift", "hudLift", (v) => `${v}%`);
+  bindRange("#lc-clocksize", "clockSize", (v) => `${v}%`);
+
+  const perf = document.createElement("div");
+  perf.className = "item-row";
+  perf.innerHTML = `
+    <label>FPS cap
+      <select id="lc-fps">
+        <option value="30" ${s.fpsCap === 30 ? "selected" : ""}>30</option>
+        <option value="60" ${s.fpsCap === 60 ? "selected" : ""}>60</option>
+      </select>
+    </label>
+    <label><input id="lc-lowpower" type="checkbox" class="switch" ${s.lowPower ? "checked" : ""} /> Low power</label>
+    <label><input id="lc-autoreduce" type="checkbox" class="switch" ${s.autoReduce !== false ? "checked" : ""} /> Auto-reduce on low FPS</label>
+    <label><input id="lc-debug" type="checkbox" class="switch" ${s.debug ? "checked" : ""} /> Debug HUD</label>
+    <label>Reduced motion
+      <select id="lc-reduced">
+        <option value="auto" ${s.reduceMotion === "auto" ? "selected" : ""}>Auto</option>
+        <option value="on" ${s.reduceMotion === "on" ? "selected" : ""}>On</option>
+        <option value="off" ${s.reduceMotion === "off" ? "selected" : ""}>Off</option>
+      </select>
+    </label>`;
+  panel.appendChild(perf);
+
+  const sync = document.createElement("div");
+  sync.className = "item-row";
+  sync.innerHTML = `
+    <label>Global offset <input id="lc-offset" type="range" min="-2000" max="2000" step="50" value="${v(s.offsetMs)}" /> <span class="muted" id="lc-offset-val">${s.offsetMs > 0 ? "+" : ""}${v(s.offsetMs)} ms</span></label>
+    <label><input id="lc-autosync" type="checkbox" class="switch" ${s.autosync ? "checked" : ""} /> Auto-sync from audio</label>
+    <label>Player
+      <select id="lc-session"><option value="">Automatic (active player)</option></select>
+    </label>
+    <span class="muted">Per-track offsets are shared with the Lyrics tile (±5 s).</span>`;
+  panel.appendChild(sync);
+
+  const resetRow = document.createElement("div");
+  resetRow.className = "item-row";
+  resetRow.innerHTML = `<button class="btn ghost" id="lc-reset">Reset LyricalCinema settings</button>`;
+  panel.appendChild(resetRow);
+
+  const bind = (id, key, kind) => {
+    const el = panel.querySelector(id);
+    if (!el) return;
+    el.addEventListener(kind === "input" ? "input" : "change", (e) => {
+      if (kind === "checked") s[key] = e.target.checked;
+      else if (kind === "number") s[key] = Number(e.target.value);
+      else s[key] = e.target.value;
+      if (key !== "preset") markCustom();
+      if (kind === "input") scheduleSave();
+      else saveState();
+      if (kind !== "input") refresh();
+    });
+  };
+
+  bind("#lc-layout", "layout");
+  bind("#lc-transition", "transition");
+  bind("#lc-camera", "camera");
+  bind("#lc-typeface", "typeface");
+  bind("#lc-background", "background");
+  bind("#lc-bgcolor", "bgColor");
+  bind("#lc-invert", "invert", "checked");
+  bind("#lc-pause", "pauseMode");
+  bind("#lc-reduced", "reduceMotion");
+  bind("#lc-fps", "fpsCap", "number");
+  bind("#lc-word", "wordSync", "checked");
+  bind("#lc-glow", "glow", "checked");
+  bind("#lc-flashes", "flashes", "checked");
+  bind("#lc-autoaccent", "autoAccent", "checked");
+  bind("#lc-info", "showInfo", "checked");
+  bind("#lc-clock", "idleClock", "checked");
+  bind("#lc-clock24", "clock24", "checked");
+  bind("#lc-lowpower", "lowPower", "checked");
+  bind("#lc-autoreduce", "autoReduce", "checked");
+  bind("#lc-debug", "debug", "checked");
+  bind("#lc-accent", "accent");
+  bind("#lc-autosync", "autosync", "checked");
+
+  const intensity = panel.querySelector("#lc-intensity");
+  const intensityVal = panel.querySelector("#lc-intensity-val");
+  intensity.addEventListener("input", (e) => {
+    s.intensity = Number(e.target.value);
+    intensityVal.textContent = String(s.intensity);
+    scheduleSave();
+  });
+  intensity.addEventListener("change", () => refresh());
+
+  const reactivity = panel.querySelector("#lc-reactivity");
+  const reactivityVal = panel.querySelector("#lc-reactivity-val");
+  reactivity.addEventListener("input", (e) => {
+    s.reactivity = Number(e.target.value);
+    reactivityVal.textContent = String(s.reactivity);
+    scheduleSave();
+  });
+  reactivity.addEventListener("change", () => refresh());
+
+  const dim = panel.querySelector("#lc-dim");
+  const dimVal = panel.querySelector("#lc-dim-val");
+  dim.addEventListener("input", (e) => {
+    s.dim = Number(e.target.value);
+    dimVal.textContent = `${s.dim}%`;
+    scheduleSave();
+  });
+  dim.addEventListener("change", () => refresh());
+
+  const offset = panel.querySelector("#lc-offset");
+  const offsetVal = panel.querySelector("#lc-offset-val");
+  offset.addEventListener("input", (e) => {
+    s.offsetMs = Number(e.target.value);
+    offsetVal.textContent = `${s.offsetMs > 0 ? "+" : ""}${s.offsetMs} ms`;
+    scheduleSave();
+  });
+  offset.addEventListener("change", () => refresh());
+
+  resetRow.querySelector("#lc-reset").addEventListener("click", () => {
+    clearTimeout(cinemaSettingsSaveTimer);
+    delete state.apps.lyricalCinema;
+    saveState();
+    refresh(true);
+    renderCinemaSettings();
+  });
+
+  const sessionEl = panel.querySelector("#lc-session");
+  void (async () => {
+    try {
+      const list = (await native.mediaSessions()) || [];
+      if (!list.length || renderToken !== cinemaSettingsRenderToken || !panel.isConnected) return;
+      sessionEl.innerHTML =
+        `<option value="">Automatic (active player)</option>` +
+        list
+          .map(
+            (x) =>
+              `<option value="${escapeHtml(x.id)}" ${s.sessionId === x.id ? "selected" : ""}>${escapeHtml(
+                x.title ? `${x.title} — ${x.artist || ""}` : x.app_id || x.id
+              )}</option>`
+          )
+          .join("");
+      sessionEl.addEventListener("change", (e) => {
+        if (renderToken !== cinemaSettingsRenderToken) return;
+        s.sessionId = e.target.value;
+        saveState();
+        refresh();
+      });
+    } catch {
+      /* SMTC may be unavailable outside Windows; keep automatic */
+    }
+  })();
 }
 
 function renderDesignSettings() {

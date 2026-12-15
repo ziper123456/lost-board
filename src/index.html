@@ -7,6 +7,8 @@
     <link rel="icon" type="image/png" href="favicon.png" />
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="spotify-app.css" />
+    <link rel="stylesheet" href="lyrical-cinema.css" />
+    <link rel="stylesheet" href="cinema-fonts.css" />
   </head>
   <body>
     <button id="btn-settings" class="btn ghost settings-fab" title="Settings">
@@ -84,6 +86,7 @@
           <button class="tab" data-tab="azure">Azure</button>
           <button class="tab" data-tab="spotify">Spotify</button>
           <button class="tab" data-tab="lyrics">Lyrics</button>
+          <button class="tab" data-tab="cinema">Cinema</button>
           <button class="tab" data-tab="weather">Weather</button>
           <button class="tab" data-tab="news">News</button>
           <button class="tab" data-tab="translate">Translate</button>
@@ -219,6 +222,10 @@
             <p>Synced lyrics from LRCLIB, driven by the shared Spotify playback. Focus shows the current line with previous/next lines; Full scrolls the whole song (and is the fallback when there is no synced line).</p>
             <div id="lyrics-list"></div>
           </div>
+          <div class="tab-panel" data-panel="cinema">
+            <p>LyricalCinema is a full-screen kinetic-lyrics app tab. It follows any Windows player (SMTC) and fetches synced lyrics from LRCLIB. Assign it to an app-tab slot in Grid, then switch with Ctrl+1..9.</p>
+            <div id="cinema-list"></div>
+          </div>
           <div class="tab-panel" data-panel="weather">
             <p>Each Weather tile has its own location. Type a city and Look up, or enter lat/lon.</p>
             <div id="weather-list"></div>
@@ -277,7 +284,9 @@
     <script src="lyrics.js"></script>
     <script src="backup.js"></script>
     <script src="palette.js"></script>
+    <script src="lyrics-cinema-core.js"></script>
     <script src="spotify-app.js"></script>
+    <script src="lyrical-cinema.js"></script>
     <script src="main.js"></script>
   </body>
 </html>

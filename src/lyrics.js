@@ -19,6 +19,9 @@
         lo = mid + 1;
       } else hi = mid - 1;
     }
+    // Timestamped blank lines are designed instrumental breaks for Cinema; the
+    // shared lyric tiles keep the last real line visible instead of blanking.
+    while (ans >= 0 && typeof lines[ans].text === "string" && !lines[ans].text.trim()) ans -= 1;
     return ans;
   }
 
@@ -99,7 +102,50 @@
     return FLAG_SVGS[String(lang || "").toLowerCase()] || "";
   }
 
-  const api = { activeIndex, focusWindow, focusOrder, positionMs, parsePlain, leavingCloneBox, trackKey, targetsFor, flagSvg };
+  // Detect the scripts we romanize locally: kana -> Japanese, Hangul -> Korean.
+  // Kanji-only lines fall back to the detected/manual language. Anything else
+  // (English, Vietnamese, ...) is left native.
+  function romanizableLang(text, fallback) {
+    const value = String(text || "");
+    // Include halfwidth katakana and Hangul compatibility/halfwidth Jamo.
+    const ja = (value.match(/[\u3040-\u30ff\u31f0-\u31ff\uff66-\uff9d]/g) || []).length;
+    const ko = (value.match(/[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f\uffa0-\uffdc]/g) || []).length;
+    if (ko > 0 && ko >= ja) return "ko";
+    if (ja > 0) return "ja";
+    const f = String(fallback || "").toLowerCase();
+    if (
+      (f === "ja" || f === "ko") &&
+      /[\p{Script=Han}]/u.test(value) &&
+      !/[A-Za-z]/.test(value)
+    ) {
+      // A detected/manual language is only trusted for scriptless kanji-only
+      // text; empty strings, digits and punctuation must not force a romance.
+      return f;
+    }
+    return "";
+  }
+
+  // Stable content fingerprint for lyric-derived caches (romanization,
+  // translation). Re-importing a local LRC or switching synced/plain lyrics
+  // changes the key even when the track identity and line count are unchanged.
+  function linesKey(lines) {
+    let h = 2166136261;
+    for (const line of lines || []) {
+      const value = String(line == null ? "" : line);
+      // Include the length delimiter so ["a", "b"] and ["a\nb"] cannot collide.
+      h ^= value.length;
+      h = Math.imul(h, 16777619);
+      for (let i = 0; i < value.length; i++) {
+        h ^= value.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      h ^= 10;
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(36);
+  }
+
+  const api = { activeIndex, focusWindow, focusOrder, positionMs, parsePlain, leavingCloneBox, trackKey, targetsFor, flagSvg, romanizableLang, linesKey };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   global.LyricsUtil = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

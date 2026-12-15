@@ -1,0 +1,229 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>LyricalCinema transition lab</title>
+  <link rel="stylesheet" href="../src/lyrical-cinema.css">
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; background: #050507; overflow: hidden; }
+    #host { position: fixed; inset: 0; }
+    .lc-app { top: 0 !important; }
+  </style>
+</head>
+<body>
+  <div id="host"></div>
+  <script src="../src/lyrics-cinema-core.js"></script>
+  <script src="../src/lyrical-cinema.js"></script>
+  <script>
+    // Manual/automated transition acceptance harness. Serve the repo root:
+    //   npx serve . --listen 1431
+    // Open e.g. #theme=drop&pos=0&wait=500&exit=3000&exitWait=300
+    // `exit` seeks to the next line and leaves `exitWait` ms for the outgoing
+    // theme; the data-result JSON is written for CDP/headless assertions.
+    const params = new URLSearchParams(location.hash.slice(1) || location.search);
+    const theme = params.get("theme") || "mixed";
+    const pos = Number(params.get("pos") || 0);
+    const wait = Number(params.get("wait") || 550);
+    const exitPos = params.has("exit") ? Number(params.get("exit")) : null;
+    const exitWait = Number(params.get("exitWait") || 320);
+    const camera = params.get("camera") || "off";
+    const choreo = params.get("choreo") === "1";
+    const trackTitle = params.get("title") || "Transition Lab";
+    const layout = params.get("layout") || "hero";
+    const section = params.get("section");
+    const firstText = params.get("text") || "god i'm too pretty for this";
+    window.onerror = (msg, src, line, col, err) => {
+      document.body.dataset.error = `${msg} @ ${src}:${line}:${col} ${err && err.stack ? err.stack : ""}`;
+    };
+    window.addEventListener("unhandledrejection", (ev) => {
+      document.body.dataset.error = `rejection: ${ev.reason && (ev.reason.stack || ev.reason.message || ev.reason)}`;
+    });
+    window.LyricsUtil = { trackKey: (t) => `${t.title}|${t.artist}|${t.album}|${t.duration_ms}` };
+    const makeArt = () => {
+      const c = document.createElement("canvas");
+      c.width = c.height = 1600;
+      const x = c.getContext("2d");
+      const g = x.createLinearGradient(0, 0, 1600, 1600);
+      g.addColorStop(0, "#ff4d6e");
+      g.addColorStop(0.45, "#ffd6a5");
+      g.addColorStop(1, "#1b2340");
+      x.fillStyle = g;
+      x.fillRect(0, 0, 1600, 1600);
+      x.fillStyle = "#ffffff22";
+      for (let i = 0; i < 40; i++) x.fillRect(Math.random() * 1600, Math.random() * 1600, 120, 12);
+      return c.toDataURL("image/png");
+    };
+    const artData = params.get("art") === "1" ? makeArt() : "";
+    const lines = [
+      { t_ms: 0, text: firstText },
+      { t_ms: 3000, text: "pack your bags and take 'em to the blue" },
+      { t_ms: 6000, text: "not dumb all your bait" },
+      { t_ms: 9000, text: "i'm too pretty for this" },
+    ];
+    const state = {
+      apps: {
+        lyricalCinema: {
+          settings: {
+            transition: theme,
+            layout,
+            chaos: 0,
+            camera,
+            choreo,
+            carry: false,
+            mood: false,
+            showInfo: false,
+            glow: false,
+            dim: 0,
+            reactivity: 0,
+            reduceMotion: "off",
+            fpsCap: 60,
+          },
+          hiddenSongs: {},
+        },
+      },
+      lyricsOffsets: {},
+    };
+    const native = {
+      mediaNowPlaying: async () => ({
+        title: trackTitle,
+        artist: "Test",
+        album: "",
+        duration_ms: 30000,
+        position_ms: 0,
+        playing: true,
+        art: artData,
+        accent: "#ff4d6e",
+        secondary: "#ffd6a5",
+      }),
+      lyricsGet: async () => ({ synced: lines }),
+      mediaCoverLookup: async () => null,
+      spotifyCoverPalette: async () => null,
+      lyricsImportLocal: async () => null,
+      cinemaAudioStart: async () => {},
+      cinemaAudioStop: async () => {},
+    };
+    const ctx = {
+      state,
+      native,
+      setImmersive() {},
+      subscribePlayback() {},
+      addTimer() {},
+      clearBodyTimers() {},
+      saveState() {},
+      escapeHtml: (s) => String(s),
+    };
+    window.LostBoardApps.lyricalCinema.mount(document.getElementById("host"), ctx);
+    let attempts = 0;
+    const start = () => {
+      const d = window.__lyricalCinemaDebug;
+      if (!d) {
+        if (attempts++ > 120) {
+          document.body.dataset.error = "debug hook missing";
+          return;
+        }
+        return setTimeout(start, 30);
+      }
+      // Let the shell's initial resize settle before pinning the test line.
+      setTimeout(() => {
+        d.freeze(true);
+        const prepped = window.LyricsCinemaCore.prepLines(lines, 30000);
+        if (section) {
+          prepped.forEach((line, i) => {
+            line.sec = { type: section, num: 1, i, n: prepped.length, start: 0, end: 30000 };
+          });
+        }
+        d.setLyrics({ synced: prepped });
+        d.setTheme(theme);
+        d.setTrack({
+          title: trackTitle,
+          artist: "Test",
+          album: "",
+          duration_ms: 30000,
+          position_ms: pos,
+          playing: true,
+          art: artData,
+          accent: "#ff4d6e",
+          secondary: "#ffd6a5",
+        });
+        const capture = () => {
+          const lineStates = [...document.querySelectorAll(".lc-line")].map((line) => {
+            const cs = getComputedStyle(line);
+            return {
+              className: line.className,
+              parent: line.parentElement && line.parentElement.className,
+              inlineTransform: line.style.transform,
+              inlineTranslate: line.style.translate,
+              inlineRotate: line.style.rotate,
+              inlineOpacity: line.style.opacity,
+              transform: cs.transform,
+              opacity: cs.opacity,
+              units: line.querySelectorAll(".lc-unit").length,
+            };
+          });
+          const unitStates = [...document.querySelectorAll(".lc-unit")].map((el) => {
+            const cs = getComputedStyle(el);
+            return {
+              className: el.className,
+              transform: cs.transform,
+              translate: cs.translate,
+              rotate: cs.rotate,
+              scale: cs.scale,
+              opacity: cs.opacity,
+              clipPath: cs.clipPath,
+            };
+          });
+          const allLines = [...document.querySelectorAll(".lc-line")];
+          const currentLine = allLines[allLines.length - 1];
+          const hot = (currentLine && (currentLine.querySelector(".lc-w.is-hot") || currentLine.querySelector(".lc-w.is-on"))) || null;
+          const hotAll = document.querySelector(".lc-w.is-hot") || document.querySelector(".lc-w.is-on");
+          let hotBox = null;
+          let hotBoxGlobal = null;
+          for (const [key, node] of [["current", hot], ["global", hotAll]]) {
+            if (!node) continue;
+            const r = node.getBoundingClientRect();
+            const s = document.getElementById("host").getBoundingClientRect();
+            const box = { left: r.left - s.left, top: r.top - s.top, right: r.right - s.left, bottom: r.bottom - s.top, viewW: s.width, viewH: s.height };
+            if (key === "current") hotBox = box;
+            else hotBoxGlobal = box;
+          }
+          const result = {
+            theme,
+            pos,
+            exitPos,
+            camera,
+            choreo,
+            trackTitle,
+            cameraRect: (() => {
+              const c = document.querySelector(".lc-camera");
+              const r = c && c.getBoundingClientRect();
+              return r ? { left: r.left, top: r.top, width: r.width, height: r.height, computed: getComputedStyle(c).transform, inlineTransition: c.style.transition } : null;
+            })(),
+            state: d.state(),
+            inspect: d.inspect(),
+            cameraState: d.cameraState(),
+            background: (() => {
+              const b = document.querySelector(".lc-bg");
+              return b ? { image: b.style.backgroundImage.slice(0, 64), imageLength: b.style.backgroundImage.length, opacity: getComputedStyle(b).opacity } : null;
+            })(),
+            hotBox,
+            hotBoxGlobal,
+            lines: lineStates,
+            units: unitStates,
+          };
+          document.body.dataset.result = JSON.stringify(result);
+        };
+        d.setPosition(pos);
+        if (exitPos == null) {
+          setTimeout(capture, wait);
+        } else {
+          setTimeout(() => {
+            d.setPosition(exitPos);
+            setTimeout(capture, exitWait);
+          }, wait);
+        }
+      }, 1200);
+    };
+    start();
+  </script>
+</body>
+</html>

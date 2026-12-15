@@ -10,14 +10,14 @@
 
 | Fact | Value | Evidence |
 |---|---|---|
-| Native Tauri commands | **113** | `src-tauri/src/{lib,captions,captions_translate}.rs` |
+| Native Tauri commands | **120** | `src-tauri/src/{lib,captions,captions_translate}.rs` |
 | Tile kinds | **15** | `src/main.js` `KIND_DEFAULTS` |
-| Settings tabs | **19** | `src/index.html` |
+| Settings tabs | **20** | `src/index.html` |
 | Built-in themes | **12** | `src/main.js` `THEMES` |
 | Design presets | **6** (Default, Cozy, Glass, Neon, Soft, Terminal) | `DESIGN_PRESETS` |
 | Vocabulary deck | **10,090 cards** + 4.38 MB enrichment | `src-tauri/resources/cards.csv`, `cards-extra.json` |
 | Vosk language packs | **10** (DE/DE-large/EN/ES/ES-large/FR/IT/PT/NL/RU) | `captions.rs` catalog |
-| Rust tests | **40** | `cargo test` |
+| Rust tests | **44** | `cargo test` |
 | Node helper tests | **7 wired** | `package.json`, `scripts/` |
 | Platform | Windows-first (WASAPI/Vosk unconditional) | `Cargo.toml` |
 
@@ -70,6 +70,36 @@
   alignment, context dim/size, up to two translation targets per source language.
 - ✅ **Translation** — offline language detection (`whatlang`), **opencode CLI LLM** primary,
   optional DeepL fallback, disk translation cache + export/import.
+
+### LyricalCinema (new app tab — in progress)
+
+- ✅ **Any Windows player** via SMTC: title/artist/album, duration, position, play state and
+  active-session selection (`media_now_playing`, `media_sessions`), with Spotify poll fallback.
+- ✅ **App tab** `LostBoardApps.lyricalCinema`, assignable to slots 2–9 and switched with
+  `Ctrl+1..9`; 20th **Cinema** settings tab.
+- ✅ **38 composition layouts + auto** and **22 transitions** + mixed/energetic/smooth/letters
+  pools, ported from the original engine with pixel measurement, deterministic seeded direction,
+  fit/declutter and word-by-word reveal.
+- ✅ **Playback clock** (`LyricsClock`) with gentle drift correction and seek snap; per-track
+  offsets shared with the Lyrics tile; SMTC latency handled by interpolation.
+- ✅ **Local `.lrc` import** (Rust picker, `lyrics-local.json`) and enhanced-LRC word timings
+  (`<mm:ss.xx>word`), preferred over LRCLIB.
+- ✅ Album-art palette, blurred cover/gradient backgrounds, HUD, idle clock, pause modes, reduced
+  motion, 30/60 fps cap, auto-degrade.
+- ✅ **Section engine** — merges near lines, extracts ad-libs, splits long lines, detects
+  chorus/repetition, labels verse/pre-chorus/chorus/bridge, and inserts designed instrumental
+  breaks. Scene pools drive layouts/transitions; local mood affects chaos.
+- ✅ **Renderer parity** — ported exit animations, shared-word carry, semantic word FX, fit/declutter,
+  fill/glow, cover/gradient/tinted/animated/drifting backgrounds.
+- ✅ **Audio reactivity** — WASAPI loopback → FFT (64 bands + RMS) at ~30 Hz, visual glow and kick
+  pulses; independent of the caption engine.
+- ✅ **Artwork fallback** — iTunes Search API lookup/cache when the player exposes no SMTC thumbnail.
+- ✅ **Timing/retirement** — line entrances start up to 0.5 s early, words become visible 120 ms
+  before their timestamp, units use the transition lead, and adjacent lines retire immediately so
+  the previous line never overlaps the current one.
+- ⏳ **Remaining polish:** true stream/vertical camera choreography (options exist but currently
+  approximate), autosync, and consolidating the spectrum tap with captions.
+  See [`PARITY.md`](PARITY.md) for the full weighted tracker and remaining gaps.
 
 ### Learning, media, audio
 

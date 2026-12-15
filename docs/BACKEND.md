@@ -166,6 +166,11 @@ Spotify calls.
 | `lyrics_translations_clear()` | `→ Result<()>` | Clear translation cache. |
 | `lyrics_translations_export()` | `→ Result<Option<usize>>` | Save cache as pretty JSON. |
 | `lyrics_translations_import()` | `→ Result<Option<usize>>` | Merge without overwriting; returns added count. |
+| `lyrics_import_local(title, artist, album, duration_ms)` | `→ Result<Option<LyricsResult>>` | Async native picker; decode UTF-8/UTF-16/legacy (max 2 MB), parse `.lrc` incl. enhanced word tags, store under an album/duration-independent title+artist local key in `lyrics-local.json` (legacy keys still match), return it. Local lyrics win over LRCLIB; a failed disk write restores the previous entries and returns the error. |
+| `lyrics_local_remove(title, artist, album, duration_ms)` | `→ Result<bool>` | Remove a stored local LRC for a track across all key formats (wired to the Cinema “Remove LRC” button); a failed persistence write restores the entries and propagates the error. |
+
+Enhanced LRC `<mm:ss.xx>word` tags are parsed into `LyricsLine.words`; older cache entries load
+via `#[serde(default)]` and fall back to the estimated word timings in the frontend.
 
 `opencode` resolution: `OPENCODE_BIN` → `%ProgramFiles%\nodejs\node_modules\opencode-ai\bin\opencode.exe`
 → `%APPDATA%\npm\node_modules\opencode-ai\bin\opencode.exe` → `cmd /C opencode`. Runs
@@ -270,6 +275,30 @@ Container `lost-board-libretranslate`, image `libretranslate/libretranslate:late
 `--restart unless-stopped`. Nothing starts at launch; the UI drives start/stop. On exit the
 container is stopped unless keep-running is set.
 
+### 2.10 Windows media (SMTC)
+
+| Command | Args → Return | Behaviour |
+|---|---|---|
+| `media_now_playing(session_id?)` | `Option<String> → Result<MediaInfo>` | Reads the active/selected Windows SMTC session: app id, title, artist, album, duration, position, playing, artwork, palette. Falls back to the current session, then the first playing session. |
+| `media_sessions()` | `→ Result<Vec<MediaSession>>` | Lists SMTC sessions (app id, title, artist, playing) for the player picker. |
+| `media_cover_lookup(title, artist, duration_ms)` | `→ Result<Option<CoverLookup>>` | iTunes Search API fallback artwork + palette, cached per title/artist. |
+| `cinema_audio_start()` | `→ Result<()>` | Start the loopback FFT thread; emits `cinema-spectrum` at ~30 Hz. |
+| `cinema_audio_stop()` | `→ Result<()>` | Stop and join the spectrum thread. |
+
+SMTC runs on a pool thread with a balanced COM MTA apartment (RAII `CoUninitialize`). Async WinRT
+operations check `AsyncStatus` and return completed errors immediately; pending results are polled
+with a short timeout, so a misbehaving player can never hang the app. Every no-thumbnail path is
+negative-cached per track. The media/artwork/spectrum commands are async `spawn_blocking` wrappers,
+so thumbnail/network/join waits never block the UI thread. Decoded artwork is limited to
+4096×4096 / 64 MB and cover downloads stream-cap at 8 MB.
+Thumbnail reads can time out for some sessions (`IRandomAccessStreamReference::OpenReadAsync`);
+the frontend then falls back to the iTunes lookup (or Spotify cover art).
+
+The spectrum thread opens the default render device for loopback capture, converts stereo i16 to
+mono, applies a Hann window and a 1024-point FFT, and emits 64 log-spaced bands plus RMS/low/mid/
+high. It starts only when reactivity ≥ 10 or auto-sync is on, stops/joins on Cinema unmount or
+when those settings turn off, and is also stopped synchronously on app exit (`stop_on_exit`).
+
 ## 3. Data locations
 
 `app_data_dir()` = `%APPDATA%\dev.lostboard.app` on Windows.
@@ -278,6 +307,7 @@ container is stopped unless keep-running is set.
 |---|---|
 | `dashboard-state.json` (+ `.json.bak`) | Main config (frontend schema + Rust vocab keys) |
 | `lyrics-cache.json` | LRCLIB/lyrics.ovh results incl. negatives |
+| `lyrics-local.json` | User-imported `.lrc` lyrics keyed by track |
 | `lyrics-translations.json` | LLM/DeepL translation cache |
 | `images\<sha256>.<ext>` | Meme/image pool (no eviction) |
 | `favicons\<host>.ico` | Favicon cache (no eviction) |

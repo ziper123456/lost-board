@@ -1,11 +1,11 @@
 # Proposal: LyricalCinema (kinetic typography app tab)
 
-> Status: **proposal only** — not implemented. Captured 2026-12-12.
+> Status: **implemented (first milestone)** — 2026-12-12. The composition/transition
+> engine is ported from the owner's original Kinetic Lyrics project.
 >
-> Reference studied: Wallpaper Engine item **3837239839 “Kinetic Lyrics” by Il-Kikkinu**
-> (`index.html` 188 KB, `project.json`, preview GIF). It is a proprietary Workshop item with no
-> license or source repository. **Do not copy its code, CSS, text or preview GIF.** This proposal
-> is a clean-room reimplementation of the *behaviour*.
+> Reference: Wallpaper Engine item **3837239839 “Kinetic Lyrics” by Il-Kikkinu**
+> (`index.html` 188 KB, `project.json`, preview GIF). The item is the project owner's own work;
+> this port adapts its layout/transition logic to lost-board. Third-party assets are not copied.
 
 ## 1. Why
 
@@ -53,7 +53,8 @@ sources.
 - `wallpaperRegisterAudioListener` spectrum and Wallpaper Engine media callbacks. Tauri WebView2
   has no equivalent. Spotify’s Web API exposes metadata + `progress_ms`, **not PCM/spectrum**, so
   true kick/bass reactivity requires a new Rust WASAPI-loopback FFT command (own project).
-- Multi-monitor wallpaper canvas/roles (single Tauri window surface).
+- Multi-monitor wallpaper canvas/roles are **excluded by decision** (app tab only). The reference’s
+  `layoutmode`/`monitors`/`role`/`showscreens` properties intentionally have no equivalent.
 - Wallpaper Engine’s FPS setting/process isolation — we self-throttle.
 - Letter-hole dive and heavyweight `getBoundingClientRect()` camera work — too risky/expensive
   for v1.
@@ -71,6 +72,10 @@ sources.
 - Cover palette already exists (`spotify_cover_palette`) and is used by the app.
 
 ## 5. Proposal: “LyricalCinema” full-screen app tab
+
+**Locked scope (2026-12-12):** any Windows player via SMTC; LRCLIB + local `.lrc` import only;
+WASAPI/FFT audio reactivity; app tab only (no detached/wallpaper windows); functional parity, not
+pixel parity. Excluded: multi-monitor roles/spanned desktop, NetEase/Kugou/Musixmatch.
 
 Build a **separate app tab** named **LyricalCinema**, not a mode inside the Spotify app. It is a
 full-window presentation layer over the same playback/lyrics data, registered like
@@ -102,6 +107,8 @@ show. Playback continues while the board or another app tab is visible.
 - Extend Rust `LyricsLine` with optional `words: [{t_ms,text}]`; parse enhanced LRC
   (`<mm:ss.xx>word`) and LRCLIB `lyricsfile` YAML into it. Write a new Rust parser; do not copy
   the wallpaper’s JS.
+- Add local `.lrc` import (native picker, keyed by track) and check it before LRCLIB. No
+  NetEase/Kugou providers.
 - `#[serde(default)]` so existing `lyrics-cache.json` still loads.
 - Frontend uses real timings when the token count matches; otherwise estimates.
 - Optional later: per-word highlight in the normal Focus renderer.
@@ -114,14 +121,25 @@ show. Playback continues while the board or another app tab is visible.
 - Subtle camera (per-line pan/zoom, ≤1.15×), background modes, glow.
 - Settings UI for intensity/layout/transition/camera.
 
-### Milestone 4 — tile + optional reactivity (2–4 days)
+### Milestone 4 — audio reactivity (5–7 days)
 
-- “Cinema-lite” toggle in the Lyrics tile (smaller stage, fewer layouts, no camera).
-- Optional Rust `system_audio_spectrum` via WASAPI loopback for bass/kick glow only. The caption
-  engine already owns a loopback stream; this needs a shared audio tap and careful lifecycle.
-  Not a dependency of M1–M3.
+- Rust `system_audio_spectrum` via WASAPI render-loopback: 64 log bands + RMS emitted at ~30 Hz
+  through a Tauri event while the app tab is mounted/visible.
+- AGC, bass/mid/high, spectral flatness, kick/hi-hat/drop onsets, section energy; wire
+  `reactivity` and `flashes`.
+- Start with an independent loopback tap; consolidate with the caption engine into a shared
+  `audio_tap` only if CPU/device conflicts appear.
+- Optional experimental autosync from vocal onsets, off by default; manual offsets stay the
+  reliable path.
 
-Total: **10–15 engineer-days**, with a usable product after M1. Add ~20% contingency.
+### Milestone 5 — universal media (4–5 days)
+
+- SMTC metadata/timeline/artwork for any Windows player (implemented in Stage 0), hardened with
+  session picking, artwork palette and no-session states.
+- Spotify remains the control surface; LyricalCinema is display-only like the wallpaper.
+
+Total: **~32–42 engineer-days**, with a usable app tab after M1–M2 (~2 weeks). Add ~20%
+contingency.
 
 ## 6. Playback clock
 
@@ -219,7 +237,7 @@ app tab slot in **Settings → Grid**:
 
 | Risk | Mitigation |
 |---|---|
-| Copying proprietary code | Clean-room only; keep the wallpaper’s code/snippets out of the repo; behavioural reference only |
+| Copying proprietary code | N/A — the reference is the owner's own work; port deliberately |
 | No audio spectrum from Spotify | Don’t promise beat reactivity in v1; optional Rust WASAPI FFT later |
 | Poll latency/quantisation | `LyricsClock` + head snap + per-track offset; test across devices |
 | Missing word timings | Weighted estimator; hide word mode for plain lyrics |
@@ -233,8 +251,8 @@ app tab slot in **Settings → Grid**:
 
 ## 13. Licensing summary
 
-- Kinetic Lyrics: no license, no repository, Workshop copyright. **Code/CSS/text/preview GIF may
-  not be reused.** Ideas and behaviour may be independently implemented.
+- Kinetic Lyrics is the project owner's own work; porting/adapting its layout and transition
+  logic into lost-board is authorized. Do not copy third-party assets.
 - LRCLIB server is MIT, but lyrics remain publisher copyright; keep the local cache/no
   redistribution model. `lyrics.ovh` stays a plain fallback.
 - Album art is displayed at runtime from Spotify; do not bundle or redistribute it.

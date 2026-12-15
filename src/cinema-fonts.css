@@ -1,0 +1,283 @@
+/* Bundled OFL display fonts for the Cinema typeface selector. Generated from Google Fonts (see fonts/licenses). */
+
+@font-face {
+  font-family: "Be Vietnam Pro";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/BeVietnamPro-normal-400-vietnamese.woff2") format("woff2");
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+
+@font-face {
+  font-family: "Be Vietnam Pro";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/BeVietnamPro-normal-400-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Be Vietnam Pro";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/BeVietnamPro-normal-400-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Be Vietnam Pro";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("fonts/BeVietnamPro-normal-700-vietnamese.woff2") format("woff2");
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+
+@font-face {
+  font-family: "Be Vietnam Pro";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("fonts/BeVietnamPro-normal-700-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Be Vietnam Pro";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("fonts/BeVietnamPro-normal-700-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Playfair Display";
+  font-style: italic;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("fonts/PlayfairDisplay-italic-400-900-vietnamese.woff2") format("woff2");
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+
+@font-face {
+  font-family: "Playfair Display";
+  font-style: italic;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("fonts/PlayfairDisplay-italic-400-900-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Playfair Display";
+  font-style: italic;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("fonts/PlayfairDisplay-italic-400-900-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Playfair Display";
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("fonts/PlayfairDisplay-normal-400-900-vietnamese.woff2") format("woff2");
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+
+@font-face {
+  font-family: "Playfair Display";
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("fonts/PlayfairDisplay-normal-400-900-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Playfair Display";
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("fonts/PlayfairDisplay-normal-400-900-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Oswald";
+  font-style: normal;
+  font-weight: 200 700;
+  font-display: swap;
+  src: url("fonts/Oswald-normal-200-700-vietnamese.woff2") format("woff2");
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+
+@font-face {
+  font-family: "Oswald";
+  font-style: normal;
+  font-weight: 200 700;
+  font-display: swap;
+  src: url("fonts/Oswald-normal-200-700-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Oswald";
+  font-style: normal;
+  font-weight: 200 700;
+  font-display: swap;
+  src: url("fonts/Oswald-normal-200-700-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Anton";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/Anton-normal-400-vietnamese.woff2") format("woff2");
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+
+@font-face {
+  font-family: "Anton";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/Anton-normal-400-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Anton";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/Anton-normal-400-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Roboto Mono";
+  font-style: normal;
+  font-weight: 100 700;
+  font-display: swap;
+  src: url("fonts/RobotoMono-normal-100-700-vietnamese.woff2") format("woff2");
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+
+@font-face {
+  font-family: "Roboto Mono";
+  font-style: normal;
+  font-weight: 100 700;
+  font-display: swap;
+  src: url("fonts/RobotoMono-normal-100-700-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Roboto Mono";
+  font-style: normal;
+  font-weight: 100 700;
+  font-display: swap;
+  src: url("fonts/RobotoMono-normal-100-700-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* ---- Cinema typeface selector -------------------------------------------------
+   The chosen family replaces the lyric styles only; each layout keeps its caps,
+   italic, weight and spacing. Every bundled family has Vietnamese + Latin-ext
+   coverage (the Georgia-first system serif was the mixed-glyph culprit). */
+[data-cinema-face="be-vietnam"] .lc-f-cond,
+[data-cinema-face="be-vietnam"] .lc-f-black,
+[data-cinema-face="be-vietnam"] .lc-f-impact,
+[data-cinema-face="be-vietnam"] .lc-f-serif,
+[data-cinema-face="be-vietnam"] .lc-f-mono,
+[data-cinema-face="be-vietnam"] .lc-font-serif,
+[data-cinema-face="be-vietnam"] .lc-font-mono {
+  font-family: "Be Vietnam Pro", "Segoe UI", sans-serif;
+}
+[data-cinema-face="be-vietnam"] .lc-f-black,
+[data-cinema-face="be-vietnam"] .lc-f-impact { font-weight: 700; }
+
+[data-cinema-face="playfair"] .lc-f-cond,
+[data-cinema-face="playfair"] .lc-f-black,
+[data-cinema-face="playfair"] .lc-f-impact,
+[data-cinema-face="playfair"] .lc-f-serif,
+[data-cinema-face="playfair"] .lc-f-mono,
+[data-cinema-face="playfair"] .lc-font-serif,
+[data-cinema-face="playfair"] .lc-font-mono {
+  font-family: "Playfair Display", "Times New Roman", serif;
+}
+[data-cinema-face="playfair"] .lc-f-impact { font-weight: 800; }
+
+[data-cinema-face="oswald"] .lc-f-cond,
+[data-cinema-face="oswald"] .lc-f-black,
+[data-cinema-face="oswald"] .lc-f-impact,
+[data-cinema-face="oswald"] .lc-f-serif,
+[data-cinema-face="oswald"] .lc-f-mono,
+[data-cinema-face="oswald"] .lc-font-serif,
+[data-cinema-face="oswald"] .lc-font-mono {
+  font-family: "Oswald", "Bahnschrift", sans-serif;
+}
+[data-cinema-face="oswald"] .lc-f-black,
+[data-cinema-face="oswald"] .lc-f-impact { font-weight: 700; }
+
+[data-cinema-face="anton"] .lc-f-cond,
+[data-cinema-face="anton"] .lc-f-black,
+[data-cinema-face="anton"] .lc-f-impact,
+[data-cinema-face="anton"] .lc-f-serif,
+[data-cinema-face="anton"] .lc-f-mono,
+[data-cinema-face="anton"] .lc-font-serif,
+[data-cinema-face="anton"] .lc-font-mono {
+  font-family: "Anton", Impact, sans-serif;
+}
+[data-cinema-face="anton"] .lc-f-cond,
+[data-cinema-face="anton"] .lc-f-black,
+[data-cinema-face="anton"] .lc-f-impact { font-weight: 400; }
+
+[data-cinema-face="roboto-mono"] .lc-f-cond,
+[data-cinema-face="roboto-mono"] .lc-f-black,
+[data-cinema-face="roboto-mono"] .lc-f-impact,
+[data-cinema-face="roboto-mono"] .lc-f-serif,
+[data-cinema-face="roboto-mono"] .lc-f-mono,
+[data-cinema-face="roboto-mono"] .lc-font-serif,
+[data-cinema-face="roboto-mono"] .lc-font-mono {
+  font-family: "Roboto Mono", Consolas, monospace;
+}
+[data-cinema-face="roboto-mono"] .lc-f-black,
+[data-cinema-face="roboto-mono"] .lc-f-impact { font-weight: 700; }
+
+[data-cinema-face="system-serif"] .lc-f-cond,
+[data-cinema-face="system-serif"] .lc-f-black,
+[data-cinema-face="system-serif"] .lc-f-impact,
+[data-cinema-face="system-serif"] .lc-f-serif,
+[data-cinema-face="system-serif"] .lc-f-mono,
+[data-cinema-face="system-serif"] .lc-font-serif,
+[data-cinema-face="system-serif"] .lc-font-mono {
+  font-family: "Times New Roman", Georgia, serif;
+}
+[data-cinema-face="system-sans"] .lc-f-cond,
+[data-cinema-face="system-sans"] .lc-f-black,
+[data-cinema-face="system-sans"] .lc-f-impact,
+[data-cinema-face="system-sans"] .lc-f-serif,
+[data-cinema-face="system-sans"] .lc-f-mono,
+[data-cinema-face="system-sans"] .lc-font-serif,
+[data-cinema-face="system-sans"] .lc-font-mono {
+  font-family: "Segoe UI", Arial, sans-serif;
+}
+[data-cinema-face="system-mono"] .lc-f-cond,
+[data-cinema-face="system-mono"] .lc-f-black,
+[data-cinema-face="system-mono"] .lc-f-impact,
+[data-cinema-face="system-mono"] .lc-f-serif,
+[data-cinema-face="system-mono"] .lc-f-mono,
+[data-cinema-face="system-mono"] .lc-font-serif,
+[data-cinema-face="system-mono"] .lc-font-mono {
+  font-family: "Consolas", "Courier New", monospace;
+}
+

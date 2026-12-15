@@ -121,9 +121,9 @@ from main-window saves, so drill progress is never clobbered.
 `healthcheck` no longer exists. Unknown kinds render a scaffold placeholder (hand-edited state
 only).
 
-## 5. Settings (19 tabs)
+## 5. Settings (20 tabs)
 
-`grid, design, folders, bookmarks, azure, spotify, lyrics, weather, news, translate, frame,
+`grid, design, folders, bookmarks, azure, spotify, lyrics, cinema, weather, news, translate, frame,
 projects, vocab, meme, calendar, captions, system, backup, config`.
 
 - **Grid** — columns 4–24, theme, radius, tool-wall background, zoom, fullscreen + monitor,
@@ -193,6 +193,11 @@ Google Fonts, meme image bytes, Wikidata/Wikipedia artist info, caption translat
   interpolation, queue jump with paced-skip fallback, search with stale-response guards, artist
   panel (top tracks + Wikidata bio/links, 24 h cache), cover rack, playlist drawer, splitter,
   focus mode with optional idle auto-focus. The board lyrics renderer is reused in-app.
+- **LyricalCinema** — app tab (registered by `lyrical-cinema.js`) with SMTC any-player input,
+  a 38-layout/22-transition deterministic renderer ported from the original, word-by-word reveal,
+  shared-word carry, semantic word FX, section-aware layout pools, `LyricsClock`, local `.lrc`
+  import, album palette/art fallback, background modes, camera follow/subtle/vertical, audio
+  spectrum glow, HUD/clock, reduced-motion and auto-degrade.
 - **Lyrics** — LRC parse, binary-search active line, focus/plain modes, scroll-follow, leaving-line
   animation, per-track offsets, auto language detection, two translation targets, opencode
   primary + optional DeepL, cached translations.
